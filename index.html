@@ -2428,12 +2428,12 @@
 
                 // Rapidly pick the nearest-angled idle paw to flash out and pop a cage
                 const shoulderY = this.y - 76 * this.scale;
-                if (isPlaying && this.crazyGrabCooldown <= 0) {
+                // Paws only help from the ground, and only reach the bottom 45% of the screen.
+                // On the Happy Cloud (and while jumping to or from it) the cloud does the rescuing.
+                if (isPlaying && this.cloudState === 'ground' && this.crazyGrabCooldown <= 0) {
                     let closestCage = null;
                     let bestDist = Math.max(W, H) * 1.1;
-                    // From the ground, paws only reach the bottom 45% of the screen.
-                    // Riding the cloud, the panda is already up high, so the whole screen stays in reach.
-                    const reachTop = this.cloudState === 'ground' ? H * (1 - CRAZY_GROUND_REACH) : 0;
+                    const reachTop = H * (1 - CRAZY_GROUND_REACH);
                     for (const c of cages) {
                         if (!c.sliced && c.y > reachTop && c.y < H + 10) {
                             const d = Math.hypot(c.x - this.x, c.y - shoulderY);
@@ -2489,7 +2489,7 @@
                 this.squashX += (1 - this.squashX) * relax;
                 this.squashY += (1 - this.squashY) * relax;
 
-                // Keep Crazy Panda rapid strikes working on both the ground and the cloud
+                // Keep the Crazy Panda timer running everywhere (paws only grab from the ground)
                 const wasCrazy = this.crazyTimer > 0;
                 if (wasCrazy) {
                     this.updateCrazyArms(dt);
