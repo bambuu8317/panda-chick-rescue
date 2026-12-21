@@ -1,0 +1,8 @@
+{
+  // Tells Cloudflare how to publish this game: the site is the files in this folder.
+  "name": "panda-chick-rescue",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "."
+  }
+}
