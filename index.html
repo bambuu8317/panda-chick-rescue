@@ -2214,6 +2214,9 @@
         }
 
         // =====================================================================
+        // How far up the screen Crazy Panda's paws reach from the ground (fraction of screen height)
+        const CRAZY_GROUND_REACH = 0.45;
+
         // Strolling Cage-Opening Panda (Crazy 10-20 Paw Mode + Happy Cloud Jump!)
         // =====================================================================
         class BackgroundPanda {
@@ -2425,11 +2428,14 @@
 
                 // Rapidly pick the nearest-angled idle paw to flash out and pop a cage
                 const shoulderY = this.y - 76 * this.scale;
-                if (isPlaying && this.crazyGrabCooldown <= 0) {
+                // Paws only help from the ground, and only reach the bottom 45% of the screen.
+                // On the Happy Cloud (and while jumping to or from it) the cloud does the rescuing.
+                if (isPlaying && this.cloudState === 'ground' && this.crazyGrabCooldown <= 0) {
                     let closestCage = null;
                     let bestDist = Math.max(W, H) * 1.1;
+                    const reachTop = H * (1 - CRAZY_GROUND_REACH);
                     for (const c of cages) {
-                        if (!c.sliced && c.y > 0 && c.y < H + 10) {
+                        if (!c.sliced && c.y > reachTop && c.y < H + 10) {
                             const d = Math.hypot(c.x - this.x, c.y - shoulderY);
                             if (d < bestDist) {
                                 bestDist = d;
@@ -2483,7 +2489,7 @@
                 this.squashX += (1 - this.squashX) * relax;
                 this.squashY += (1 - this.squashY) * relax;
 
-                // Keep Crazy Panda rapid strikes working on both the ground and the cloud
+                // Keep the Crazy Panda timer running everywhere (paws only grab from the ground)
                 const wasCrazy = this.crazyTimer > 0;
                 if (wasCrazy) {
                     this.updateCrazyArms(dt);
