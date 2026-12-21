@@ -1,0 +1,3813 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>熊猫馋鸡</title>
+    <!-- Tailwind CSS for clean, responsive HUD and overlays -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Rounded, playful display font paired with crisp Inter and Noto Sans SC -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@500;600;700&family=Noto+Sans+SC:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0f2d1d;
+            font-family: 'Fredoka', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Inter', system-ui, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            cursor: crosshair;
+        }
+
+        .hud-pill {
+            background: rgba(15, 45, 29, 0.78);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1.5px solid rgba(167, 243, 208, 0.35);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+        }
+
+        .hud-btn {
+            background: rgba(15, 45, 29, 0.82);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1.5px solid rgba(167, 243, 208, 0.38);
+            color: #ecfdf5;
+            transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+            touch-action: manipulation;
+        }
+
+        .hud-btn:hover {
+            background: rgba(22, 68, 44, 0.94);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+        }
+
+        .hud-btn:active {
+            transform: scale(0.96);
+        }
+
+        .hud-btn.loaded {
+            border-color: rgba(253, 224, 71, 0.72);
+            background: rgba(20, 62, 38, 0.92);
+        }
+
+        .primary-btn {
+            background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
+            color: #143622;
+            border: 2px solid #fef9c3;
+            box-shadow: 0 8px 24px rgba(245, 158, 11, 0.42), inset 0 2px 0 rgba(255, 255, 255, 0.55);
+            transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+            touch-action: manipulation;
+        }
+
+        .primary-btn:hover {
+            transform: translateY(-2px) scale(1.03);
+            filter: brightness(1.04);
+            box-shadow: 0 12px 28px rgba(245, 158, 11, 0.52), inset 0 2px 0 rgba(255, 255, 255, 0.65);
+        }
+
+        .primary-btn:active {
+            transform: translateY(1px) scale(0.98);
+        }
+
+        .glass-card {
+            background: rgba(13, 39, 25, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 2px solid rgba(167, 243, 208, 0.42);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+        }
+
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-6px); }
+        }
+
+        .float-slow {
+            animation: floatSlow 3s ease-in-out infinite;
+        }
+
+        @keyframes toastFade {
+            0% { opacity: 0; transform: translate(-50%, 10px); }
+            12%, 85% { opacity: 1; transform: translate(-50%, 0); }
+            100% { opacity: 0; transform: translate(-50%, -6px); }
+        }
+
+        .toast-show {
+            animation: toastFade 2.6s ease forwards;
+        }
+
+        /* Hide manual upload buttons & start-screen upload hint for hosted version */
+        #loadPandaBtn, #loadBirdsBtn, #loadFlyingBtn, #startHint {
+            display: none !important;
+        }
+    </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+    <!-- Fullscreen Interactive Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Top HUD Bar (Score, Round, Timer & Controls) -->
+    <div id="hudBar" class="pointer-events-none fixed top-0 left-0 right-0 z-40 flex flex-wrap items-start justify-between gap-2 p-3 sm:p-4">
+        <!-- Left Stats Pills -->
+        <div class="pointer-events-auto flex flex-wrap items-center gap-2">
+            <div class="hud-pill rounded-2xl px-3.5 py-1.5 sm:px-4 sm:py-2 flex items-center gap-2 text-emerald-50">
+                <span class="text-lg sm:text-xl leading-none" aria-hidden="true">🐣</span>
+                <div class="leading-tight">
+                    <div id="hudRescuedLabel" class="text-[10px] uppercase tracking-wider text-emerald-200/80 font-semibold">已解救</div>
+                    <div id="scoreVal" class="text-base sm:text-xl font-bold text-amber-300 leading-none">0</div>
+                </div>
+            </div>
+            <div class="hud-pill rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-1.5 text-emerald-50">
+                <span class="text-base sm:text-lg leading-none" aria-hidden="true">🎄</span>
+                <div class="leading-tight">
+                    <div id="hudRoundLabel" class="text-[10px] uppercase tracking-wider text-emerald-200/80 font-semibold">回合</div>
+                    <div id="roundVal" class="text-base sm:text-xl font-bold text-white leading-none">1</div>
+                </div>
+            </div>
+            <div class="hud-pill rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-1.5 text-emerald-50">
+                <span class="text-base sm:text-lg leading-none" aria-hidden="true">⏱️</span>
+                <div class="leading-tight">
+                    <div id="hudTimeLabel" class="text-[10px] uppercase tracking-wider text-emerald-200/80 font-semibold">时间</div>
+                    <div id="timeVal" class="text-base sm:text-xl font-bold text-sky-200 leading-none">60</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Controls & Hidden Custom Art Buttons -->
+        <div class="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 max-w-full">
+            <button id="loadPandaBtn" type="button" class="hud-btn rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer" title="上传自定义熊猫 PNG 图片">
+                <span aria-hidden="true">🐼</span>
+                <span id="loadPandaLabel">上传熊猫</span>
+            </button>
+            <input id="loadPandaInput" type="file" accept="image/*" class="hidden">
+
+            <button id="loadBirdsBtn" type="button" class="hud-btn rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer" title="最多上传 3 张笼中小鸟 PNG（顺序不限）">
+                <span aria-hidden="true">🐦</span>
+                <span id="loadBirdsLabel">上传小鸟 (0/3)</span>
+            </button>
+            <input id="loadBirdsInput" type="file" accept="image/*" multiple class="hidden">
+
+            <button id="loadFlyingBtn" type="button" class="hud-btn rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer" title="上传 4 张小鸟飞翔动画帧">
+                <span aria-hidden="true">🪽</span>
+                <span id="loadFlyingLabel">上传飞翔帧 (0/4)</span>
+            </button>
+            <input id="loadFlyingInput" type="file" accept="image/*" multiple class="hidden">
+
+            <button id="langToggleBtn" type="button" class="hud-btn rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold flex items-center gap-1 cursor-pointer" aria-label="Switch to English" title="Switch to English">
+                <span aria-hidden="true">🌐</span>
+                <span id="langToggleLabel">EN</span>
+            </button>
+            <button id="soundToggleBtn" type="button" class="hud-btn rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 text-sm sm:text-base font-semibold cursor-pointer" aria-label="开关音效" title="开关音效">
+                🔊
+            </button>
+            <button id="resetBtn" type="button" class="hud-btn rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold cursor-pointer" aria-label="重新开始游戏" title="从第 1 回合重新开始">
+                ↻
+            </button>
+        </div>
+    </div>
+
+    <!-- Subtle Status Toast (for upload feedback, never uses alert()) -->
+    <div id="toastMsg" class="pointer-events-none fixed bottom-6 left-1/2 z-50 hidden rounded-full bg-emerald-950/90 border border-emerald-300/45 px-4 py-2 text-sm font-semibold text-amber-200 shadow-xl"></div>
+
+    <!-- Start Overlay -->
+    <div id="startOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-emerald-950/40 backdrop-blur-[3px]">
+        <div class="glass-card rounded-3xl p-6 sm:p-8 max-w-md w-full text-center text-emerald-50">
+            <div class="float-slow text-5xl sm:text-6xl mb-2" aria-hidden="true">🐼🎄🐣</div>
+            <h1 id="startTitle" class="text-3xl sm:text-4xl font-bold text-amber-300 tracking-tight drop-shadow">熊猫馋鸡</h1>
+            <p id="startDesc" class="mt-2 text-sm sm:text-base text-emerald-100/90 leading-snug">
+                滑动或点击悬挂的鸟笼，放飞可爱的小鸟！你还可以顺手砍断后面的圣诞树哦。
+            </p>
+            <div class="mt-4 grid grid-cols-3 gap-2 text-xs text-emerald-100/90">
+                <div class="rounded-2xl bg-white/10 border border-white/15 p-2">
+                    <div class="text-lg">🌈</div>
+                    <div id="cardRainbowTitle" class="font-bold text-amber-200">彩虹闪光</div>
+                    <div id="cardRainbowDesc" class="text-[11px] opacity-85">全屏解救！</div>
+                </div>
+                <div class="rounded-2xl bg-white/10 border border-white/15 p-2">
+                    <div class="text-lg">🐾</div>
+                    <div id="cardCrazyTitle" class="font-bold text-pink-200">疯狂熊猫</div>
+                    <div id="cardCrazyDesc" class="text-[11px] opacity-85">10秒连环掌</div>
+                </div>
+                <div class="rounded-2xl bg-white/10 border border-white/15 p-2">
+                    <div class="text-lg">☁️</div>
+                    <div id="cardCloudTitle" class="font-bold text-sky-200">快乐云朵</div>
+                    <div id="cardCloudDesc" class="text-[11px] opacity-85">7秒云端派对</div>
+                </div>
+            </div>
+            <p id="startHint" class="mt-3 text-xs text-emerald-200/80">
+                可选：点击右上角按钮，上传你自己的熊猫、笼中小鸟和 4 张飞翔动画帧。
+            </p>
+            <button id="startBtn" type="button" class="primary-btn mt-5 w-full rounded-2xl py-3.5 px-6 text-lg sm:text-xl font-bold cursor-pointer">
+                开始解救
+            </button>
+        </div>
+    </div>
+
+    <!-- Round Complete Overlay -->
+    <div id="roundOverlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-emerald-950/45 backdrop-blur-[3px]">
+        <div class="glass-card rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center text-emerald-50">
+            <div class="float-slow text-5xl mb-2" aria-hidden="true">✨🐣✨</div>
+            <h2 id="roundTitle" class="text-3xl font-bold text-amber-300">第 1 回合完成！</h2>
+            <p id="roundSubtitle" class="mt-2 text-emerald-100/90 text-sm sm:text-base">
+                圣诞树林里回荡着欢快的啾啾声。
+            </p>
+            <div class="mt-4 rounded-2xl bg-white/10 border border-white/15 py-3 px-4">
+                <div id="roundScoreLabel" class="text-xs uppercase tracking-wider text-emerald-200/80">累计解救小鸟</div>
+                <div id="roundScoreVal" class="text-4xl font-bold text-amber-300 mt-0.5">0</div>
+            </div>
+            <div class="mt-5 flex flex-col gap-2.5">
+                <button id="nextRoundBtn" type="button" class="primary-btn w-full rounded-2xl py-3 px-6 text-lg font-bold cursor-pointer">
+                    下一回合 →
+                </button>
+                <button id="playAgainBtn" type="button" class="hud-btn w-full rounded-2xl py-2.5 px-6 text-sm font-semibold cursor-pointer">
+                    从第 1 回合重新开始
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =====================================================================
+        // Canvas & DOM References
+        // =====================================================================
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const hudRescuedLabel = document.getElementById('hudRescuedLabel');
+        const hudRoundLabel = document.getElementById('hudRoundLabel');
+        const hudTimeLabel = document.getElementById('hudTimeLabel');
+        const scoreVal = document.getElementById('scoreVal');
+        const roundVal = document.getElementById('roundVal');
+        const timeVal = document.getElementById('timeVal');
+
+        const startOverlay = document.getElementById('startOverlay');
+        const startTitle = document.getElementById('startTitle');
+        const startDesc = document.getElementById('startDesc');
+        const cardRainbowTitle = document.getElementById('cardRainbowTitle');
+        const cardRainbowDesc = document.getElementById('cardRainbowDesc');
+        const cardCrazyTitle = document.getElementById('cardCrazyTitle');
+        const cardCrazyDesc = document.getElementById('cardCrazyDesc');
+        const cardCloudTitle = document.getElementById('cardCloudTitle');
+        const cardCloudDesc = document.getElementById('cardCloudDesc');
+        const startHint = document.getElementById('startHint');
+        const startBtn = document.getElementById('startBtn');
+        const roundOverlay = document.getElementById('roundOverlay');
+        const roundTitle = document.getElementById('roundTitle');
+        const roundSubtitle = document.getElementById('roundSubtitle');
+        const roundScoreLabel = document.getElementById('roundScoreLabel');
+        const roundScoreVal = document.getElementById('roundScoreVal');
+        const nextRoundBtn = document.getElementById('nextRoundBtn');
+        const playAgainBtn = document.getElementById('playAgainBtn');
+
+        const loadPandaBtn = document.getElementById('loadPandaBtn');
+        const loadPandaInput = document.getElementById('loadPandaInput');
+        const loadPandaLabel = document.getElementById('loadPandaLabel');
+
+        const loadBirdsBtn = document.getElementById('loadBirdsBtn');
+        const loadBirdsInput = document.getElementById('loadBirdsInput');
+        const loadBirdsLabel = document.getElementById('loadBirdsLabel');
+
+        const loadFlyingBtn = document.getElementById('loadFlyingBtn');
+        const loadFlyingInput = document.getElementById('loadFlyingInput');
+        const loadFlyingLabel = document.getElementById('loadFlyingLabel');
+
+        const langToggleBtn = document.getElementById('langToggleBtn');
+        const langToggleLabel = document.getElementById('langToggleLabel');
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const toastMsg = document.getElementById('toastMsg');
+
+        // =====================================================================
+        // Internationalization (Simplified Chinese default & English toggle)
+        // =====================================================================
+        const CANVAS_FONT_STACK = "Fredoka, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', Inter, sans-serif";
+
+        const I18N = {
+            zh: {
+                pageTitle: '熊猫馋鸡',
+                rescued: '已解救',
+                round: '回合',
+                time: '时间',
+                loadPanda: '上传熊猫',
+                loadPandaDone: '熊猫 ✓',
+                loadPandaTitle: '上传自定义熊猫 PNG 图片',
+                loadBirds: (n) => `上传小鸟 (${n}/3)`,
+                loadBirdsTitle: '最多上传 3 张笼中小鸟 PNG（顺序不限）',
+                loadFlying: (n) => `上传飞翔帧 (${n}/4)`,
+                loadFlyingTitle: '上传 4 张小鸟飞翔动画帧',
+                langBtnText: 'EN',
+                langBtnTitle: 'Switch to English',
+                soundTitle: '开关音效',
+                resetTitle: '从第 1 回合重新开始',
+                resetAria: '重新开始游戏',
+                startTitle: '熊猫馋鸡',
+                startDesc: '滑动或点击悬挂的鸟笼，放飞可爱的小鸟！你还可以顺手砍断后面的圣诞树哦。',
+                cardRainbowTitle: '彩虹闪光',
+                cardRainbowDesc: '全屏解救！',
+                cardCrazyTitle: '疯狂熊猫',
+                cardCrazyDesc: '10秒连环掌',
+                cardCloudTitle: '快乐云朵',
+                cardCloudDesc: '7秒云端派对',
+                startHint: '可选：点击右上角按钮，上传你自己的熊猫、笼中小鸟和 4 张飞翔动画帧。',
+                startBtn: '开始解救',
+                roundComplete: (r) => `第 ${r} 回合完成！`,
+                roundSubtitle: '圣诞树林里回荡着欢快的啾啾声。',
+                totalRescued: '累计解救小鸟',
+                nextRoundBtn: '下一回合 →',
+                playAgainBtn: '从第 1 回合重新开始',
+                toastPanda: '自定义熊猫已加载，白色毛发保持实色！',
+                toastBirds: (n) => `已加载 ${n} 只小鸟，并自动匹配羽毛颜色！`,
+                toastFlying: (n) => `已加载 ${n}/4 张飞翔动画帧！`,
+                bambooHelp: '救命呀',
+                orbRainbow: '彩虹闪光！',
+                orbCrazy: '疯狂熊猫！',
+                orbCloud: '快乐云朵！',
+                badgeCrazy: '疯狂熊猫',
+                badgeCloud: '快乐云朵',
+                secUnit: '秒',
+                floatRainbow: '🌈 彩虹闪光！',
+                floatBonus3: '✨ 额外奖励 +3！',
+                floatCrazy: '🐾 疯狂熊猫！',
+                floatCloud: '☁️ 快乐云朵！',
+                floatCloudRescue: '☁️ +1！',
+                floatCombo: (n, pts) => `${n}连击！+${pts}`,
+                floatPanda: '+1 熊猫！',
+                pandaCloudJump: '哇哦！云端派对！',
+                pandaCrazyStart: ['无影熊猫掌！', '涡轮熊猫！', '好多小爪子！', '超级加速！'],
+                pandaCrazyHit: ['咚！', '嗖！', '好快呀！', '耶！'],
+                pandaCrazyEnd: '呼！活动开啦！',
+                pandaCloudLand: '好软绵绵呀！',
+                pandaGrab: ['抓到啦！', '自由啦！', '安全咯！', '交给我！'],
+                pandaRainbow: '好闪亮呀！',
+                pandaNiceSlice: ['切得漂亮！', '自由飞翔吧！', '哇呼！', '好可爱！'],
+                pandaRoundStart: (r) => `第 ${r} 回合！出发！`,
+                pandaGameStart: '去救它们吧！'
+            },
+            en: {
+                pageTitle: 'Zen Chick Rescuer',
+                rescued: 'Rescued',
+                round: 'Round',
+                time: 'Time',
+                loadPanda: 'Load Panda',
+                loadPandaDone: 'Panda ✓',
+                loadPandaTitle: 'Upload your custom Panda PNG',
+                loadBirds: (n) => `Load Birds (${n}/3)`,
+                loadBirdsTitle: 'Upload up to 3 bird-in-cage PNGs (any order)',
+                loadFlying: (n) => `Load Flying (${n}/4)`,
+                loadFlyingTitle: 'Upload 4 flying bird animation frames',
+                langBtnText: '中文',
+                langBtnTitle: '切换为简体中文',
+                soundTitle: 'Toggle Sound',
+                resetTitle: 'Restart from Round 1',
+                resetAria: 'Reset Game',
+                startTitle: 'Zen Chick Rescuer',
+                startDesc: 'Swipe or tap the hanging cages to set the little birds free! You can even chop the Christmas trees behind them.',
+                cardRainbowTitle: 'Rainbow',
+                cardRainbowDesc: 'Frees all!',
+                cardCrazyTitle: 'Crazy Panda',
+                cardCrazyDesc: '10s paw flurry',
+                cardCloudTitle: 'Happy Cloud',
+                cardCloudDesc: '7s sky party',
+                startHint: 'Optional: use the buttons at the top-right to upload your own Panda, caged Birds, and 4 Flying frames.',
+                startBtn: 'Start Rescuing',
+                roundComplete: (r) => `Round ${r} Complete!`,
+                roundSubtitle: 'The festive pine forest is echoing with happy chirps.',
+                totalRescued: 'Total Chicks Rescued',
+                nextRoundBtn: 'Next Round →',
+                playAgainBtn: 'Restart from Round 1',
+                toastPanda: 'Custom Panda loaded with solid white fur!',
+                toastBirds: (n) => `Loaded ${n} bird${n > 1 ? 's' : ''} & matched feather colors!`,
+                toastFlying: (n) => `Loaded ${n}/4 flying frames!`,
+                bambooHelp: 'help me',
+                orbRainbow: 'Rainbow!',
+                orbCrazy: 'Crazy Panda!',
+                orbCloud: 'Happy Cloud!',
+                badgeCrazy: 'Crazy Panda',
+                badgeCloud: 'Happy Cloud',
+                secUnit: 's',
+                floatRainbow: '🌈 RAINBOW FLASH!',
+                floatBonus3: '✨ BONUS +3!',
+                floatCrazy: '🐾 CRAZY PANDA!',
+                floatCloud: '☁️ HAPPY CLOUD!',
+                floatCloudRescue: '☁️ +1!',
+                floatCombo: (n, pts) => `${n}x COMBO! +${pts}`,
+                floatPanda: '+1 Panda!',
+                pandaCloudJump: 'Wheee! Cloud party!',
+                pandaCrazyStart: ['PAW FLURRY!', 'TURBO PANDA!', 'SO MANY PAWS!', 'SUPER SPEED!'],
+                pandaCrazyHit: ['BOOP!', 'WHOOSH!', 'SO FAST!', 'YAY!'],
+                pandaCrazyEnd: 'Phew! Good stretch!',
+                pandaCloudLand: 'So fluffy!',
+                pandaGrab: ['Gotcha!', 'Be free!', 'Safe now!', 'Got this one!'],
+                pandaRainbow: 'So shiny!',
+                pandaNiceSlice: ['Nice slice!', 'Fly free!', 'Woohoo!', 'So cute!'],
+                pandaRoundStart: (r) => `Round ${r}! Let's go!`,
+                pandaGameStart: "Let's save them!"
+            }
+        };
+
+        let currentLang = 'zh';
+        try {
+            const savedLang = localStorage.getItem('zenChickLang');
+            if (savedLang === 'en' || savedLang === 'zh') currentLang = savedLang;
+        } catch (_) {}
+
+        function t(key, ...args) {
+            const dict = I18N[currentLang] || I18N.zh;
+            const val = dict[key];
+            if (typeof val === 'function') return val(...args);
+            return val !== undefined ? val : key;
+        }
+
+        function updateUploadButtonLabels() {
+            if (loadPandaLabel) loadPandaLabel.textContent = customAssets.panda ? t('loadPandaDone') : t('loadPanda');
+            const birdCount = customAssets.birds.filter(Boolean).length;
+            if (loadBirdsLabel) loadBirdsLabel.textContent = t('loadBirds', birdCount);
+            const flyCount = customAssets.rawFlyingFrames.filter(Boolean).length;
+            if (loadFlyingLabel) loadFlyingLabel.textContent = t('loadFlying', flyCount);
+        }
+
+        function applyLanguage() {
+            document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+            document.title = t('pageTitle');
+
+            hudRescuedLabel.textContent = t('rescued');
+            hudRoundLabel.textContent = t('round');
+            hudTimeLabel.textContent = t('time');
+
+            loadPandaBtn.title = t('loadPandaTitle');
+            loadBirdsBtn.title = t('loadBirdsTitle');
+            loadFlyingBtn.title = t('loadFlyingTitle');
+            updateUploadButtonLabels();
+
+            langToggleLabel.textContent = t('langBtnText');
+            langToggleBtn.title = t('langBtnTitle');
+            langToggleBtn.setAttribute('aria-label', t('langBtnTitle'));
+
+            soundToggleBtn.title = t('soundTitle');
+            soundToggleBtn.setAttribute('aria-label', t('soundTitle'));
+            resetBtn.title = t('resetTitle');
+            resetBtn.setAttribute('aria-label', t('resetAria'));
+
+            startTitle.textContent = t('startTitle');
+            startDesc.textContent = t('startDesc');
+            cardRainbowTitle.textContent = t('cardRainbowTitle');
+            cardRainbowDesc.textContent = t('cardRainbowDesc');
+            cardCrazyTitle.textContent = t('cardCrazyTitle');
+            cardCrazyDesc.textContent = t('cardCrazyDesc');
+            cardCloudTitle.textContent = t('cardCloudTitle');
+            cardCloudDesc.textContent = t('cardCloudDesc');
+            startHint.textContent = t('startHint');
+            startBtn.textContent = t('startBtn');
+
+            roundTitle.textContent = t('roundComplete', round);
+            roundSubtitle.textContent = t('roundSubtitle');
+            roundScoreLabel.textContent = t('totalRescued');
+            nextRoundBtn.textContent = t('nextRoundBtn');
+            playAgainBtn.textContent = t('playAgainBtn');
+
+            // Update active speech bubbles immediately on language toggle
+            panda.refreshSpeechText();
+            for (const sp of speechPopups) {
+                if (sp.key) sp.text = t(sp.key);
+            }
+        }
+
+        let W = window.innerWidth;
+        let H = window.innerHeight;
+        let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+        // =====================================================================
+        // Game State
+        // =====================================================================
+        let isPlaying = false;
+        let roundComplete = false;
+        let score = 0;
+        let round = 1;
+        let timeLeft = 60;
+        let lastDisplayedTime = 60;
+
+        let spawnTimer = 0.4;
+        let powerUpSpawnTimer = 5.5;
+        let recentSlices = 0;
+        let comboResetTimer = 0;
+        let screenShake = 0;
+        let soundEnabled = true;
+
+        let activeCloud = null;
+        let rainbowFlashTimer = 0;
+        let rainbowFlashOrigin = null;
+        let bambooHelpCooldown = 0;
+
+        // Entity lists
+        const cages = [];
+        const cageHalves = [];
+        const freedChicks = [];
+        const bambooStalks = [];
+        const severedBamboo = [];
+        const driftingLeaves = [];
+        const powerUps = [];
+        const particles = [];
+        const floatingTexts = [];
+        const speechPopups = [];
+        const sliceTrail = [];
+
+        // Built-in chick palettes (Red, Blue, Pink)
+        const BUILTIN_CHICK_COLORS = [
+            { body: '#ef4444', shade: '#b91c1c', belly: '#fca5a5', wing: '#dc2626', blush: '#fecaca' },
+            { body: '#3b82f6', shade: '#1d4ed8', belly: '#93c5fd', wing: '#2563eb', blush: '#fbcfe8' },
+            { body: '#f472b6', shade: '#db2777', belly: '#fbcfe8', wing: '#ec4899', blush: '#fda4af' }
+        ];
+
+        // =====================================================================
+        // Utility Helpers
+        // =====================================================================
+        function showToast(text) {
+            if (!toastMsg) return;
+            toastMsg.textContent = text;
+            toastMsg.classList.remove('hidden', 'toast-show');
+            void toastMsg.offsetWidth; // Force reflow so animation replays
+            toastMsg.classList.add('toast-show');
+        }
+
+        function roundRectPath(c, x, y, w, h, r) {
+            const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+            c.beginPath();
+            c.moveTo(x + rad, y);
+            c.arcTo(x + w, y, x + w, y + h, rad);
+            c.arcTo(x + w, y + h, x, y + h, rad);
+            c.arcTo(x, y + h, x, y, rad);
+            c.arcTo(x, y, x + w, y, rad);
+            c.closePath();
+        }
+
+        function distToSegment(px, py, x1, y1, x2, y2) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+            const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+            return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+        }
+
+        function rgbToHsl(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            const l = (max + min) / 2;
+            let h = 0, s = 0;
+            if (max !== min) {
+                const d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+                else if (max === g) h = ((b - r) / d + 2) * 60;
+                else h = ((r - g) / d + 4) * 60;
+            }
+            return { h, s, l };
+        }
+
+        function hslToRgb(h, s, l) {
+            h = ((h % 360) + 360) % 360;
+            const c = (1 - Math.abs(2 * l - 1)) * s;
+            const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+            const m = l - c / 2;
+            let r = 0, g = 0, b = 0;
+            if (h < 60) { r = c; g = x; }
+            else if (h < 120) { r = x; g = c; }
+            else if (h < 180) { g = c; b = x; }
+            else if (h < 240) { g = x; b = c; }
+            else if (h < 300) { r = x; b = c; }
+            else { r = c; b = x; }
+            return [
+                Math.round((r + m) * 255),
+                Math.round((g + m) * 255),
+                Math.round((b + m) * 255)
+            ];
+        }
+
+        function hueDistance(a, b) {
+            const d = Math.abs(((a - b + 180) % 360 + 360) % 360 - 180);
+            return d;
+        }
+
+        // =====================================================================
+        // Synthesized Web Audio Sound Effects (No External URLs)
+        // =====================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!soundEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                return audioCtx;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function playSliceSound() {
+            const ac = ensureAudio();
+            if (!ac) return;
+            try {
+                const now = ac.currentTime;
+                const osc = ac.createOscillator();
+                const gain = ac.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(680, now);
+                osc.frequency.exponentialRampToValueAtTime(160, now + 0.09);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+                osc.connect(gain).connect(ac.destination);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } catch (_) {}
+        }
+
+        function playChirpSound() {
+            const ac = ensureAudio();
+            if (!ac) return;
+            try {
+                const now = ac.currentTime;
+                const base = 1150 + Math.random() * 420;
+                [0, 0.085].forEach((offset, i) => {
+                    const osc = ac.createOscillator();
+                    const gain = ac.createGain();
+                    osc.type = 'sine';
+                    const f0 = base + i * 180;
+                    osc.frequency.setValueAtTime(f0, now + offset);
+                    osc.frequency.exponentialRampToValueAtTime(f0 * 1.38, now + offset + 0.065);
+                    gain.gain.setValueAtTime(0.001, now + offset);
+                    gain.gain.linearRampToValueAtTime(0.11, now + offset + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.075);
+                    osc.connect(gain).connect(ac.destination);
+                    osc.start(now + offset);
+                    osc.stop(now + offset + 0.08);
+                });
+            } catch (_) {}
+        }
+
+        function playBambooChopSound() {
+            const ac = ensureAudio();
+            if (!ac) return;
+            try {
+                const now = ac.currentTime;
+                const osc = ac.createOscillator();
+                const gain = ac.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(340 + Math.random() * 90, now);
+                osc.frequency.exponentialRampToValueAtTime(135, now + 0.085);
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                osc.connect(gain).connect(ac.destination);
+                osc.start(now);
+                osc.stop(now + 0.095);
+            } catch (_) {}
+        }
+
+        function playPowerUpSound(type) {
+            const ac = ensureAudio();
+            if (!ac) return;
+            try {
+                const now = ac.currentTime;
+                const notes = type === 'rainbow'
+                    ? [523, 659, 784, 1047, 1319]
+                    : type === 'crazy'
+                        ? [440, 554, 659, 880, 784, 1047]
+                        : [392, 494, 587, 784];
+                notes.forEach((freq, idx) => {
+                    const t = now + idx * (type === 'crazy' ? 0.05 : 0.065);
+                    const osc = ac.createOscillator();
+                    const gain = ac.createGain();
+                    osc.type = type === 'cloud' ? 'sine' : 'triangle';
+                    osc.frequency.setValueAtTime(freq, t);
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+                    osc.connect(gain).connect(ac.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.25);
+                });
+            } catch (_) {}
+        }
+
+        function playRoundCompleteSound() {
+            const ac = ensureAudio();
+            if (!ac) return;
+            try {
+                const now = ac.currentTime;
+                [523, 659, 784, 1047].forEach((freq, i) => {
+                    const t = now + i * 0.11;
+                    const osc = ac.createOscillator();
+                    const gain = ac.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, t);
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.linearRampToValueAtTime(0.15, t + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+                    osc.connect(gain).connect(ac.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.36);
+                });
+            } catch (_) {}
+        }
+
+        // =====================================================================
+        // Custom Art Assets & Smart Image Processing
+        // =====================================================================
+        const customAssets = {
+            panda: null,                    // Processed HTMLCanvasElement (edge flood-fill, white fur kept solid!)
+            birds: [null, null, null],      // Processed bird-in-cage canvases
+            birdSprites: [null, null, null],// Fallback auto-extracted bird-only canvases (cage bars stripped)
+            birdColors: [null, null, null], // Dominant feather { h, s, l } for each uploaded bird slot
+            rawFlyingFrames: [null, null, null, null],    // Edge-stripped flying frames (original canvas size)
+            flyingFrames: [null, null, null, null],       // Shared-bbox cropped & aligned flying frames
+            tintedFlyingFrames: [                         // Pre-tinted [birdSlot][frameIdx] canvases
+                [null, null, null, null],
+                [null, null, null, null],
+                [null, null, null, null]
+            ]
+        };
+
+        let nextBirdSlot = 0;
+        let nextFlyingSlot = 0;
+
+        /**
+         * Edge-only BFS flood-fill that removes outer white/near-white background
+         * while leaving interior whites (panda face, belly, Santa hat trim, eye shine)
+         * 100% solid and opaque.
+         */
+        function stripOuterWhiteBackground(img, trim = true, maxDim = 560) {
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const cw = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+            const ch = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+
+            const off = document.createElement('canvas');
+            off.width = cw;
+            off.height = ch;
+            const octx = off.getContext('2d', { willReadFrequently: true });
+            octx.drawImage(img, 0, 0, cw, ch);
+
+            const imgData = octx.getImageData(0, 0, cw, ch);
+            const data = imgData.data;
+            const total = cw * ch;
+            const visited = new Uint8Array(total);
+            const queue = new Int32Array(total);
+            let head = 0, tail = 0;
+
+            const isOuterBg = (idx) => {
+                const p = idx * 4;
+                const a = data[p + 3];
+                if (a < 25) return true;
+                const r = data[p], g = data[p + 1], b = data[p + 2];
+                const max = Math.max(r, g, b);
+                const min = Math.min(r, g, b);
+                return max >= 224 && (max - min) <= 32 && (r + g + b) >= 680;
+            };
+
+            const enqueue = (x, y) => {
+                const idx = y * cw + x;
+                if (!visited[idx] && isOuterBg(idx)) {
+                    visited[idx] = 1;
+                    queue[tail++] = idx;
+                }
+            };
+
+            for (let x = 0; x < cw; x++) {
+                enqueue(x, 0);
+                enqueue(x, ch - 1);
+            }
+            for (let y = 0; y < ch; y++) {
+                enqueue(0, y);
+                enqueue(cw - 1, y);
+            }
+
+            while (head < tail) {
+                const idx = queue[head++];
+                data[idx * 4 + 3] = 0;
+                const x = idx % cw;
+                const y = (idx - x) / cw;
+                if (x > 0) enqueue(x - 1, y);
+                if (x < cw - 1) enqueue(x + 1, y);
+                if (y > 0) enqueue(x, y - 1);
+                if (y < ch - 1) enqueue(x, y + 1);
+            }
+
+            // Soften 1px anti-aliased light halo right along removed background edge
+            for (let y = 1; y < ch - 1; y++) {
+                for (let x = 1; x < cw - 1; x++) {
+                    const idx = y * cw + x;
+                    const p = idx * 4;
+                    if (data[p + 3] === 0) continue;
+                    const touchesBg =
+                        data[(idx - 1) * 4 + 3] === 0 ||
+                        data[(idx + 1) * 4 + 3] === 0 ||
+                        data[(idx - cw) * 4 + 3] === 0 ||
+                        data[(idx + cw) * 4 + 3] === 0;
+                    if (touchesBg) {
+                        const r = data[p], g = data[p + 1], b = data[p + 2];
+                        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+                        if (max >= 210 && (max - min) <= 40) {
+                            data[p + 3] = Math.min(data[p + 3], 60);
+                        }
+                    }
+                }
+            }
+
+            octx.putImageData(imgData, 0, 0);
+            if (!trim) return off;
+            return trimCanvas(off, 4);
+        }
+
+        /**
+         * Strips white background from both outside AND between cage bars
+         * so the sunlit forest shines right through custom bird cages.
+         */
+        function stripCageWhiteBackground(img, maxDim = 520) {
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const cw = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+            const ch = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+
+            const off = document.createElement('canvas');
+            off.width = cw;
+            off.height = ch;
+            const octx = off.getContext('2d', { willReadFrequently: true });
+            octx.drawImage(img, 0, 0, cw, ch);
+
+            const imgData = octx.getImageData(0, 0, cw, ch);
+            const data = imgData.data;
+
+            for (let i = 0; i < data.length; i += 4) {
+                const a = data[i + 3];
+                if (a < 20) {
+                    data[i + 3] = 0;
+                    continue;
+                }
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                const max = Math.max(r, g, b);
+                const min = Math.min(r, g, b);
+                const spread = max - min;
+                const sum = r + g + b;
+                if (max >= 232 && spread <= 24 && sum >= 705) {
+                    data[i + 3] = 0;
+                } else if (max >= 215 && spread <= 22 && sum >= 655) {
+                    const keep = Math.max(0, (705 - sum) / 50);
+                    data[i + 3] = Math.round(a * keep * 0.55);
+                }
+            }
+
+            octx.putImageData(imgData, 0, 0);
+            return trimCanvas(off, 4);
+        }
+
+        function getOpaqueBounds(cvs) {
+            const c = cvs.getContext('2d', { willReadFrequently: true });
+            const { width, height } = cvs;
+            const data = c.getImageData(0, 0, width, height).data;
+            let minX = width, minY = height, maxX = -1, maxY = -1;
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    if (data[(y * width + x) * 4 + 3] > 20) {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+            if (maxX < minX || maxY < minY) return null;
+            return { minX, minY, maxX, maxY };
+        }
+
+        function trimCanvas(cvs, pad = 4) {
+            const b = getOpaqueBounds(cvs);
+            if (!b) return cvs;
+            const sx = Math.max(0, b.minX - pad);
+            const sy = Math.max(0, b.minY - pad);
+            const sw = Math.min(cvs.width - sx, b.maxX - b.minX + 1 + pad * 2);
+            const sh = Math.min(cvs.height - sy, b.maxY - b.minY + 1 + pad * 2);
+            const out = document.createElement('canvas');
+            out.width = Math.max(1, sw);
+            out.height = Math.max(1, sh);
+            out.getContext('2d').drawImage(cvs, sx, sy, sw, sh, 0, 0, sw, sh);
+            return out;
+        }
+
+        /**
+         * Fallback extractor: pulls only the colorful bird out of an uploaded
+         * bird-in-cage canvas when 4 flying frames aren't uploaded yet.
+         */
+        function extractBirdOnlySprite(cageCanvas) {
+            const cw = cageCanvas.width;
+            const ch = cageCanvas.height;
+            const off = document.createElement('canvas');
+            off.width = cw;
+            off.height = ch;
+            const octx = off.getContext('2d', { willReadFrequently: true });
+            octx.drawImage(cageCanvas, 0, 0);
+
+            const imgData = octx.getImageData(0, 0, cw, ch);
+            const data = imgData.data;
+
+            for (let y = 0; y < ch; y++) {
+                for (let x = 0; x < cw; x++) {
+                    const p = (y * cw + x) * 4;
+                    const a = data[p + 3];
+                    if (a < 30) {
+                        data[p + 3] = 0;
+                        continue;
+                    }
+                    const r = data[p], g = data[p + 1], b = data[p + 2];
+                    const { s, l } = rgbToHsl(r, g, b);
+                    const inCore = y > ch * 0.25 && y < ch * 0.92 && x > cw * 0.14 && x < cw * 0.86;
+                    const isColorful = s > 0.24 && l > 0.18 && l < 0.86;
+                    if (!inCore || !isColorful) {
+                        data[p + 3] = 0;
+                    }
+                }
+            }
+
+            octx.putImageData(imgData, 0, 0);
+            const b = getOpaqueBounds(off);
+            if (!b || (b.maxX - b.minX) < 10) return null;
+            return trimCanvas(off, 4);
+        }
+
+        /**
+         * Detects the true dominant feather color (h, s, l) of an uploaded caged bird
+         * regardless of upload order, ignoring dark cage bars, neutral whites, and
+         * tiny orange beak/feet accents.
+         */
+        function sampleDominantFeatherColor(cageCanvas) {
+            const cw = cageCanvas.width;
+            const ch = cageCanvas.height;
+            const data = cageCanvas.getContext('2d', { willReadFrequently: true })
+                .getImageData(0, 0, cw, ch).data;
+
+            const bins = 36; // 10-degree hue buckets
+            const weights = new Float64Array(bins);
+            const sumSin = new Float64Array(bins);
+            const sumCos = new Float64Array(bins);
+            const sumS = new Float64Array(bins);
+            const sumL = new Float64Array(bins);
+
+            const yStart = Math.floor(ch * 0.26);
+            const yEnd = Math.floor(ch * 0.92);
+            const xStart = Math.floor(cw * 0.12);
+            const xEnd = Math.floor(cw * 0.88);
+
+            for (let y = yStart; y < yEnd; y += 2) {
+                for (let x = xStart; x < xEnd; x += 2) {
+                    const p = (y * cw + x) * 4;
+                    if (data[p + 3] < 140) continue;
+                    const { h, s, l } = rgbToHsl(data[p], data[p + 1], data[p + 2]);
+                    if (s < 0.22 || l < 0.2 || l > 0.86) continue;
+                    // Down-weight tiny orange beak/feet hues unless dominant
+                    const isBeakHue = h >= 22 && h <= 52 && l > 0.42 && s > 0.5;
+                    const w = (isBeakHue ? 0.18 : 1.0) * (0.4 + s);
+                    const bin = Math.floor(((h % 360) + 360) % 360 / 10) % bins;
+                    const rad = (h * Math.PI) / 180;
+                    weights[bin] += w;
+                    sumSin[bin] += Math.sin(rad) * w;
+                    sumCos[bin] += Math.cos(rad) * w;
+                    sumS[bin] += s * w;
+                    sumL[bin] += l * w;
+                }
+            }
+
+            let bestBin = -1;
+            let bestW = 0;
+            for (let i = 0; i < bins; i++) {
+                // Smooth with immediate neighboring hue bins for stability
+                const prev = (i + bins - 1) % bins;
+                const next = (i + 1) % bins;
+                const scoreW = weights[i] + weights[prev] * 0.45 + weights[next] * 0.45;
+                if (scoreW > bestW) {
+                    bestW = scoreW;
+                    bestBin = i;
+                }
+            }
+
+            if (bestBin < 0 || bestW < 5) return null;
+
+            const prev = (bestBin + bins - 1) % bins;
+            const next = (bestBin + 1) % bins;
+            const tw = weights[bestBin] + weights[prev] + weights[next];
+            const sinA = sumSin[bestBin] + sumSin[prev] + sumSin[next];
+            const cosA = sumCos[bestBin] + sumCos[prev] + sumCos[next];
+            const h = ((Math.atan2(sinA, cosA) * 180) / Math.PI + 360) % 360;
+            const s = (sumS[bestBin] + sumS[prev] + sumS[next]) / tw;
+            const l = (sumL[bestBin] + sumL[prev] + sumL[next]) / tw;
+            return { h, s, l };
+        }
+
+        /**
+         * Aligns all uploaded flying frames using a shared union bounding box
+         * so the bird stays centered without jittering between frames.
+         */
+        function alignFlyingFrames() {
+            const loaded = customAssets.rawFlyingFrames.filter(Boolean);
+            if (loaded.length === 0) return;
+
+            let minX = 1, minY = 1, maxX = 0, maxY = 0;
+            for (const f of loaded) {
+                const b = getOpaqueBounds(f);
+                if (!b) continue;
+                minX = Math.min(minX, b.minX / f.width);
+                minY = Math.min(minY, b.minY / f.height);
+                maxX = Math.max(maxX, (b.maxX + 1) / f.width);
+                maxY = Math.max(maxY, (b.maxY + 1) / f.height);
+            }
+
+            if (maxX <= minX || maxY <= minY) return;
+            const pad = 0.02;
+            minX = Math.max(0, minX - pad);
+            minY = Math.max(0, minY - pad);
+            maxX = Math.min(1, maxX + pad);
+            maxY = Math.min(1, maxY + pad);
+
+            for (let i = 0; i < 4; i++) {
+                const f = customAssets.rawFlyingFrames[i];
+                if (!f) {
+                    customAssets.flyingFrames[i] = null;
+                    continue;
+                }
+                const sx = Math.floor(minX * f.width);
+                const sy = Math.floor(minY * f.height);
+                const sw = Math.max(1, Math.ceil((maxX - minX) * f.width));
+                const sh = Math.max(1, Math.ceil((maxY - minY) * f.height));
+                const out = document.createElement('canvas');
+                out.width = sw;
+                out.height = sh;
+                out.getContext('2d').drawImage(f, sx, sy, sw, sh, 0, 0, sw, sh);
+                customAssets.flyingFrames[i] = out;
+            }
+        }
+
+        /**
+         * Pre-tints only the red feather pixels of a flying frame to match the
+         * target caged bird's exact HSL, leaving dark outlines, white eye shine,
+         * and orange beak/feet untouched.
+         */
+        function tintFlyingFrame(srcCanvas, targetHsl) {
+            if (!srcCanvas) return null;
+            if (!targetHsl) return srcCanvas;
+
+            // Source flying frames are vivid red (~6 deg, ~0.78 sat, ~0.48 light)
+            const srcH = 6, srcS = 0.78, srcL = 0.48;
+            if (
+                hueDistance(targetHsl.h, srcH) < 18 &&
+                Math.abs(targetHsl.l - srcL) < 0.1 &&
+                Math.abs(targetHsl.s - srcS) < 0.22
+            ) {
+                return srcCanvas; // Already the same red — keep untouched!
+            }
+
+            const cw = srcCanvas.width;
+            const ch = srcCanvas.height;
+            const out = document.createElement('canvas');
+            out.width = cw;
+            out.height = ch;
+            const octx = out.getContext('2d', { willReadFrequently: true });
+            octx.drawImage(srcCanvas, 0, 0);
+
+            const imgData = octx.getImageData(0, 0, cw, ch);
+            const data = imgData.data;
+
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i + 3] < 20) continue;
+                const { h, s, l } = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+
+                // Keep dark brown/black outlines and white/grey eye highlights untouched
+                if (l < 0.16 || s < 0.2 || (l > 0.88 && s < 0.35)) continue;
+
+                // Protect orange/yellow beak and feet (approx hue 22..56)
+                if (h >= 21 && h <= 58) continue;
+
+                // Only recolor red/crimson/coral feather pixels
+                const distFromRed = hueDistance(h, srcH);
+                if (distFromRed > 30) continue;
+
+                // Smooth feather-mask blend near transition edges
+                const mask = distFromRed > 20 ? (30 - distFromRed) / 10 : 1;
+                const newH = (targetHsl.h + (h - srcH) * 0.45 + 360) % 360;
+                const newS = Math.max(0.18, Math.min(0.95, targetHsl.s * (0.72 + (s / srcS) * 0.28)));
+                const newL = Math.max(0.16, Math.min(0.86, targetHsl.l + (l - srcL) * 0.82));
+                const [nr, ng, nb] = hslToRgb(newH, newS, newL);
+
+                data[i] = Math.round(data[i] + (nr - data[i]) * mask);
+                data[i + 1] = Math.round(data[i + 1] + (ng - data[i + 1]) * mask);
+                data[i + 2] = Math.round(data[i + 2] + (nb - data[i + 2]) * mask);
+            }
+
+            octx.putImageData(imgData, 0, 0);
+            return out;
+        }
+
+        function rebuildTintedFlyingFrames() {
+            const defaultHsls = [
+                { h: 6, s: 0.78, l: 0.48 },   // Red
+                { h: 210, s: 0.78, l: 0.55 }, // Blue
+                { h: 336, s: 0.76, l: 0.68 }  // Soft Pink
+            ];
+            for (let slot = 0; slot < 3; slot++) {
+                const target = customAssets.birdColors[slot] || defaultHsls[slot];
+                for (let f = 0; f < 4; f++) {
+                    const baseFrame = customAssets.flyingFrames[f];
+                    customAssets.tintedFlyingFrames[slot][f] = baseFrame
+                        ? tintFlyingFrame(baseFrame, target)
+                        : null;
+                }
+            }
+        }
+
+        function getLoadedFlyingFrame(birdSlot, frameIdx) {
+            const slotFrames = customAssets.tintedFlyingFrames[birdSlot % 3];
+            const available = [];
+            for (let i = 0; i < 4; i++) {
+                if (slotFrames[i]) available.push(slotFrames[i]);
+            }
+            if (available.length === 0) return null;
+            return available[frameIdx % available.length];
+        }
+
+        function loadImageFromFile(file, onLoad) {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    onLoad(img);
+                } catch (err) {
+                    console.error('Image processing failed:', err);
+                } finally {
+                    URL.revokeObjectURL(url);
+                }
+            };
+            img.onerror = () => {
+                URL.revokeObjectURL(url);
+            };
+            img.src = url;
+        }
+
+        function loadImageFromUrl(url, onLoad) {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    onLoad(img);
+                } catch (err) {
+                    console.warn('Could not process asset:', url, err);
+                }
+            };
+            img.onerror = () => {
+                // Silently fall back to built-in art if an optional file isn't present
+            };
+            img.src = url;
+        }
+
+        function preloadDefaultAssets() {
+            // 1. Panda (edge flood-fill keeps white fur solid)
+            loadImageFromUrl('assets/panda.png', (img) => {
+                customAssets.panda = stripOuterWhiteBackground(img, true, 560);
+                if (loadPandaBtn) loadPandaBtn.classList.add('loaded');
+                updateUploadButtonLabels();
+            });
+
+            // 2. Caged birds (up to 3, any order — auto-samples feather color)
+            ['assets/bird1.png', 'assets/bird2.png', 'assets/bird3.png'].forEach((url, slot) => {
+                loadImageFromUrl(url, (img) => {
+                    const cageCvs = stripCageWhiteBackground(img, 520);
+                    customAssets.birds[slot] = cageCvs;
+                    customAssets.birdSprites[slot] = extractBirdOnlySprite(cageCvs);
+                    customAssets.birdColors[slot] = sampleDominantFeatherColor(cageCvs);
+                    if (loadBirdsBtn) loadBirdsBtn.classList.add('loaded');
+                    updateUploadButtonLabels();
+                    rebuildTintedFlyingFrames();
+                });
+            });
+
+            // 3. Flying animation frames (4 frames, aligned & tinted to match each bird)
+            ['assets/fly1.png', 'assets/fly2.png', 'assets/fly3.png', 'assets/fly4.png'].forEach((url, slot) => {
+                loadImageFromUrl(url, (img) => {
+                    customAssets.rawFlyingFrames[slot] = stripOuterWhiteBackground(img, false, 520);
+                    if (loadFlyingBtn) loadFlyingBtn.classList.add('loaded');
+                    updateUploadButtonLabels();
+                    alignFlyingFrames();
+                    rebuildTintedFlyingFrames();
+                });
+            });
+        }
+
+        // Upload button listeners (kept wired for convenience if buttons are ever re-enabled)
+        loadPandaBtn.addEventListener('click', () => loadPandaInput.click());
+        loadPandaInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            loadImageFromFile(file, (img) => {
+                customAssets.panda = stripOuterWhiteBackground(img, true, 560);
+                loadPandaBtn.classList.add('loaded');
+                updateUploadButtonLabels();
+                showToast(t('toastPanda'));
+            });
+            loadPandaInput.value = '';
+        });
+
+        loadBirdsBtn.addEventListener('click', () => loadBirdsInput.click());
+        loadBirdsInput.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files || []);
+            if (files.length === 0) return;
+            const batch = files.slice(0, 3);
+            if (batch.length >= 3) nextBirdSlot = 0;
+            let processed = 0;
+            batch.forEach((file) => {
+                const slot = nextBirdSlot % 3;
+                nextBirdSlot = (nextBirdSlot + 1) % 3;
+                loadImageFromFile(file, (img) => {
+                    const cageCvs = stripCageWhiteBackground(img, 520);
+                    customAssets.birds[slot] = cageCvs;
+                    customAssets.birdSprites[slot] = extractBirdOnlySprite(cageCvs);
+                    customAssets.birdColors[slot] = sampleDominantFeatherColor(cageCvs);
+                    processed++;
+                    const count = customAssets.birds.filter(Boolean).length;
+                    loadBirdsBtn.classList.add('loaded');
+                    updateUploadButtonLabels();
+                    if (processed === batch.length) {
+                        rebuildTintedFlyingFrames();
+                        showToast(t('toastBirds', count));
+                    }
+                });
+            });
+            loadBirdsInput.value = '';
+        });
+
+        loadFlyingBtn.addEventListener('click', () => loadFlyingInput.click());
+        loadFlyingInput.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files || []).sort((a, b) =>
+                a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+            );
+            if (files.length === 0) return;
+            const batch = files.slice(0, 4);
+            if (batch.length >= 4) nextFlyingSlot = 0;
+            let processed = 0;
+            batch.forEach((file) => {
+                const slot = nextFlyingSlot % 4;
+                nextFlyingSlot = (nextFlyingSlot + 1) % 4;
+                loadImageFromFile(file, (img) => {
+                    customAssets.rawFlyingFrames[slot] = stripOuterWhiteBackground(img, false, 520);
+                    processed++;
+                    const count = customAssets.rawFlyingFrames.filter(Boolean).length;
+                    loadFlyingBtn.classList.add('loaded');
+                    updateUploadButtonLabels();
+                    if (processed === batch.length) {
+                        alignFlyingFrames();
+                        rebuildTintedFlyingFrames();
+                        showToast(t('toastFlying', count));
+                    }
+                });
+            });
+            loadFlyingInput.value = '';
+        });
+
+        langToggleBtn.addEventListener('click', () => {
+            currentLang = currentLang === 'zh' ? 'en' : 'zh';
+            try {
+                localStorage.setItem('zenChickLang', currentLang);
+            } catch (_) {}
+            applyLanguage();
+        });
+
+        soundToggleBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundToggleBtn.textContent = soundEnabled ? '🔊' : '🔇';
+            if (soundEnabled) ensureAudio();
+        });
+
+        resetBtn.addEventListener('click', () => {
+            startGame(false);
+        });
+
+        // =====================================================================
+        // Speech Bubble Renderer (shared by Panda & Tree "help me" popups)
+        // =====================================================================
+        function drawSpeechBubble(c, x, y, text, alpha = 1) {
+            if (!text || alpha <= 0) return;
+            c.save();
+            c.globalAlpha = Math.max(0, Math.min(1, alpha));
+            c.font = `700 13px ${CANVAS_FONT_STACK}`;
+            const padX = 12;
+            const tw = c.measureText(text).width;
+            const bw = tw + padX * 2;
+            const bh = 28;
+            const bx = Math.max(10, Math.min(W - bw - 10, x - bw / 2));
+            const by = Math.max(66, y - bh);
+
+            c.fillStyle = 'rgba(255, 255, 255, 0.96)';
+            c.strokeStyle = '#14532d';
+            c.lineWidth = 2;
+            roundRectPath(c, bx, by, bw, bh, 13);
+            c.fill();
+            c.stroke();
+
+            // Little pointer triangle pointing down toward speaker
+            const tipX = Math.max(bx + 12, Math.min(bx + bw - 12, x));
+            c.beginPath();
+            c.moveTo(tipX - 5, by + bh - 1);
+            c.lineTo(tipX, by + bh + 6);
+            c.lineTo(tipX + 5, by + bh - 1);
+            c.closePath();
+            c.fillStyle = 'rgba(255, 255, 255, 0.96)';
+            c.fill();
+            c.stroke();
+            // Cover interior top line of triangle
+            c.fillRect(tipX - 4, by + bh - 3, 8, 3);
+
+            c.fillStyle = '#14532d';
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            c.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+            c.restore();
+        }
+
+        // =====================================================================
+        // Procedural Cute Chick Renderer (Fallback when no custom art loaded)
+        // =====================================================================
+        function drawBuiltinChick(c, colorIdx, radius, flapPhase, isHappy) {
+            const col = BUILTIN_CHICK_COLORS[colorIdx % BUILTIN_CHICK_COLORS.length];
+            const flap = Math.sin(flapPhase) * (isHappy ? 0.65 : 0.15);
+
+            // Little orange feet
+            c.strokeStyle = '#d97706';
+            c.lineWidth = Math.max(2, radius * 0.11);
+            c.lineCap = 'round';
+            c.beginPath();
+            c.moveTo(-radius * 0.25, radius * 0.68);
+            c.lineTo(-radius * 0.32, radius * 0.96);
+            c.moveTo(radius * 0.25, radius * 0.68);
+            c.lineTo(radius * 0.32, radius * 0.96);
+            c.stroke();
+
+            // Left & right wings
+            [-1, 1].forEach((side) => {
+                c.save();
+                c.translate(side * radius * 0.68, -radius * 0.02);
+                c.rotate(side * (-0.35 + flap));
+                c.fillStyle = col.wing;
+                c.strokeStyle = '#3f2318';
+                c.lineWidth = Math.max(1.5, radius * 0.08);
+                c.beginPath();
+                c.ellipse(side * radius * 0.28, 0, radius * 0.42, radius * 0.24, side * 0.2, 0, Math.PI * 2);
+                c.fill();
+                c.stroke();
+                c.restore();
+            });
+
+            // Round fluffy body
+            c.fillStyle = col.body;
+            c.strokeStyle = '#3f2318';
+            c.lineWidth = Math.max(1.8, radius * 0.09);
+            c.beginPath();
+            c.ellipse(0, 0, radius * 0.78, radius * 0.74, 0, 0, Math.PI * 2);
+            c.fill();
+            c.stroke();
+
+            // Soft belly highlight
+            c.fillStyle = col.belly;
+            c.globalAlpha *= 0.45;
+            c.beginPath();
+            c.ellipse(0, radius * 0.22, radius * 0.44, radius * 0.34, 0, 0, Math.PI * 2);
+            c.fill();
+            c.globalAlpha /= 0.45;
+
+            // Cute head tuft
+            c.fillStyle = col.body;
+            c.beginPath();
+            c.ellipse(-radius * 0.08, -radius * 0.78, radius * 0.14, radius * 0.22, -0.35, 0, Math.PI * 2);
+            c.ellipse(radius * 0.12, -radius * 0.74, radius * 0.11, radius * 0.18, 0.35, 0, Math.PI * 2);
+            c.fill();
+
+            // Eyes
+            c.fillStyle = '#1f1614';
+            c.beginPath();
+            c.arc(-radius * 0.26, -radius * 0.16, radius * 0.14, 0, Math.PI * 2);
+            c.arc(radius * 0.26, -radius * 0.16, radius * 0.14, 0, Math.PI * 2);
+            c.fill();
+
+            // Eye sparkles
+            c.fillStyle = '#ffffff';
+            c.beginPath();
+            c.arc(-radius * 0.3, -radius * 0.21, radius * 0.055, 0, Math.PI * 2);
+            c.arc(radius * 0.22, -radius * 0.21, radius * 0.055, 0, Math.PI * 2);
+            c.fill();
+
+            // Rosy cheeks
+            c.fillStyle = col.blush;
+            c.beginPath();
+            c.ellipse(-radius * 0.42, radius * 0.04, radius * 0.13, radius * 0.075, 0, 0, Math.PI * 2);
+            c.ellipse(radius * 0.42, radius * 0.04, radius * 0.13, radius * 0.075, 0, 0, Math.PI * 2);
+            c.fill();
+
+            // Orange beak
+            c.fillStyle = '#f59e0b';
+            c.strokeStyle = '#3f2318';
+            c.lineWidth = Math.max(1.2, radius * 0.06);
+            c.beginPath();
+            c.moveTo(0, -radius * 0.08);
+            c.lineTo(radius * 0.18, radius * 0.08);
+            c.lineTo(0, radius * (isHappy ? 0.22 : 0.16));
+            c.lineTo(-radius * 0.18, radius * 0.08);
+            c.closePath();
+            c.fill();
+            c.stroke();
+        }
+
+        // =====================================================================
+        // Festive Christmas Tree Forest (Sliceable & Regrowing!)
+        // =====================================================================
+        function drawFivePointStar(c, cx, cy, outerR, innerR) {
+            c.beginPath();
+            for (let i = 0; i < 10; i++) {
+                const r = i % 2 === 0 ? outerR : innerR;
+                const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+                const px = cx + Math.cos(angle) * r;
+                const py = cy + Math.sin(angle) * r;
+                if (i === 0) c.moveTo(px, py);
+                else c.lineTo(px, py);
+            }
+            c.closePath();
+        }
+
+        /**
+         * Renders a complete decorated Christmas tree in local coordinates
+         * with (0, 0) at the bottom center of the trunk and (0, -height) at the peak.
+         */
+        function drawChristmasTreeShape(c, tree, timeSec) {
+            const h = tree.height;
+            const bw = tree.baseWidth;
+            const th = tree.trunkHeight;
+            const tw = tree.trunkWidth;
+            const foliageH = h - th;
+            const tiers = tree.tiers;
+
+            // Sturdy wooden trunk
+            const tGrad = c.createLinearGradient(-tw / 2, 0, tw / 2, 0);
+            tGrad.addColorStop(0, '#451a03');
+            tGrad.addColorStop(0.38, '#92400e');
+            tGrad.addColorStop(0.75, '#78350f');
+            tGrad.addColorStop(1, '#3b1502');
+            c.fillStyle = tGrad;
+            c.fillRect(-tw / 2, -th - 12, tw, th + 18);
+
+            // Layered overlapping evergreen boughs (bottom to top)
+            for (let i = 0; i < tiers; i++) {
+                const f0 = i / tiers;
+                const f1 = Math.min(1, (i + 1.38) / tiers);
+                const bottomY = -th - f0 * foliageH;
+                const topY = -th - f1 * foliageH;
+                const halfW = (bw / 2) * (1 - f0 * 0.72);
+                const topHalfW = i === tiers - 1 ? 0 : (bw / 2) * (1 - f1 * 0.88) * 0.45;
+
+                const grad = c.createLinearGradient(-halfW, 0, halfW, 0);
+                if (tree.layer === 0) {
+                    grad.addColorStop(0, '#0f4c45');
+                    grad.addColorStop(0.38, '#15803d');
+                    grad.addColorStop(0.76, '#115e59');
+                    grad.addColorStop(1, '#08332e');
+                } else if (tree.layer === 1) {
+                    grad.addColorStop(0, '#0b3d20');
+                    grad.addColorStop(0.36, '#16a34a');
+                    grad.addColorStop(0.72, '#15803d');
+                    grad.addColorStop(1, '#052e16');
+                } else {
+                    grad.addColorStop(0, '#052e16');
+                    grad.addColorStop(0.35, '#15803d');
+                    grad.addColorStop(0.7, '#166534');
+                    grad.addColorStop(1, '#031f0f');
+                }
+
+                c.fillStyle = grad;
+                c.beginPath();
+                if (topHalfW === 0) {
+                    c.moveTo(0, topY);
+                } else {
+                    c.moveTo(-topHalfW, topY);
+                    c.lineTo(topHalfW, topY);
+                }
+                const dip = 8 + (1 - f0) * 6;
+                c.quadraticCurveTo(halfW * 0.58, (topY + bottomY) * 0.54, halfW, bottomY);
+                c.quadraticCurveTo(halfW * 0.5, bottomY + dip, halfW * 0.22, bottomY + dip * 0.32);
+                c.quadraticCurveTo(0, bottomY + dip * 1.15, -halfW * 0.22, bottomY + dip * 0.32);
+                c.quadraticCurveTo(-halfW * 0.5, bottomY + dip, -halfW, bottomY);
+                c.quadraticCurveTo(-halfW * 0.58, (topY + bottomY) * 0.54, topHalfW === 0 ? 0 : -topHalfW, topY);
+                c.closePath();
+                c.fill();
+
+                c.strokeStyle = 'rgba(2, 24, 12, 0.36)';
+                c.lineWidth = 1.6;
+                c.stroke();
+
+                // Soft snow-dusted tips on outer edges of each tier
+                c.fillStyle = 'rgba(240, 253, 244, 0.45)';
+                [-1, 1].forEach((side) => {
+                    c.beginPath();
+                    c.moveTo(side * halfW * 0.7, bottomY - (bottomY - topY) * 0.17);
+                    c.quadraticCurveTo(side * halfW * 0.9, bottomY - 2, side * halfW, bottomY);
+                    c.quadraticCurveTo(side * halfW * 0.72, bottomY + dip * 0.55, side * halfW * 0.54, bottomY + dip * 0.14);
+                    c.closePath();
+                    c.fill();
+                });
+            }
+
+            // Gently draped golden garland ribbons
+            c.save();
+            c.strokeStyle = 'rgba(253, 224, 71, 0.48)';
+            c.lineWidth = 2.2;
+            c.lineCap = 'round';
+            for (let i = 0; i < tiers - 1; i++) {
+                const f = (i + 0.42) / tiers;
+                const gy = -th - f * foliageH;
+                const gHalfW = (bw / 2) * (1 - f * 0.76) * 0.78;
+                c.beginPath();
+                c.moveTo(-gHalfW, gy - 6);
+                c.quadraticCurveTo(0, gy + 10 + (1 - f) * 5, gHalfW, gy - 2);
+                c.stroke();
+            }
+            c.restore();
+
+            // Warm twinkling fairy lights
+            for (const lt of tree.lights) {
+                const twinkle = 0.45 + 0.55 * Math.sin(timeSec * 3.4 + lt.phase);
+                c.fillStyle = `rgba(254, 249, 195, ${0.4 + twinkle * 0.55})`;
+                c.beginPath();
+                c.arc(lt.x, lt.y, lt.r * (0.85 + twinkle * 0.35), 0, Math.PI * 2);
+                c.fill();
+            }
+
+            // Glossy colorful ornaments
+            for (const orn of tree.ornaments) {
+                c.fillStyle = orn.color;
+                c.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+                c.lineWidth = 1;
+                c.beginPath();
+                c.arc(orn.x, orn.y, orn.r, 0, Math.PI * 2);
+                c.fill();
+                c.stroke();
+
+                c.fillStyle = 'rgba(255, 255, 255, 0.78)';
+                c.beginPath();
+                c.arc(orn.x - orn.r * 0.32, orn.y - orn.r * 0.32, orn.r * 0.32, 0, Math.PI * 2);
+                c.fill();
+            }
+
+            // Glowing golden 5-pointed star topper
+            const starR = 11 + tree.layer * 2.5;
+            const starPulse = 0.85 + 0.15 * Math.sin(timeSec * 2.8 + tree.swayPhase);
+            const starY = -h - 2;
+            const glow = c.createRadialGradient(0, starY, 2, 0, starY, starR * 2.2);
+            glow.addColorStop(0, `rgba(254, 240, 138, ${0.62 * starPulse})`);
+            glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+            c.fillStyle = glow;
+            c.beginPath();
+            c.arc(0, starY, starR * 2.2, 0, Math.PI * 2);
+            c.fill();
+
+            c.fillStyle = '#fde047';
+            c.strokeStyle = '#ca8a04';
+            c.lineWidth = 1.5;
+            drawFivePointStar(c, 0, starY, starR, starR * 0.45);
+            c.fill();
+            c.stroke();
+        }
+
+        // Retains the BambooStalk class name so existing game-loop references stay intact
+        class BambooStalk {
+            constructor(x, height, layer) {
+                this.x = x;
+                this.layer = layer; // 0 = back, 1 = mid, 2 = front
+                this.height = height;
+                this.baseWidth = Math.max(95, Math.min(220, height * (0.42 + Math.random() * 0.08)));
+                this.width = this.baseWidth;
+                this.trunkHeight = Math.max(26, height * 0.13);
+                this.trunkWidth = Math.max(16, this.baseWidth * 0.16);
+                this.tiers = height > 380 ? 6 : 5;
+                this.baseY = H + 6;
+                this.fullTopY = this.baseY - this.height;
+                this.topY = this.fullTopY; // Current top (grows back toward fullTopY after being sliced)
+                this.swayPhase = Math.random() * Math.PI * 2;
+                this.regrowDelay = 0;
+                this.sliceCooldown = 0;
+                this.ornaments = [];
+                this.lights = [];
+                this.generateDecorations();
+            }
+
+            generateDecorations() {
+                this.ornaments = [];
+                this.lights = [];
+                const palette = ['#ef4444', '#facc15', '#38bdf8', '#f472b6', '#fb923c', '#f8fafc'];
+                const foliageH = this.height - this.trunkHeight;
+
+                for (let i = 0; i < this.tiers; i++) {
+                    const count = i === this.tiers - 1 ? 1 : (this.layer === 0 ? 2 : 3);
+                    const f = (i + 0.42) / this.tiers;
+                    const y = -this.trunkHeight - f * foliageH;
+                    const maxX = (this.baseWidth / 2) * (1 - f * 0.78) * 0.74;
+                    for (let j = 0; j < count; j++) {
+                        const spread = count === 1 ? 0 : ((j / (count - 1)) * 2 - 1);
+                        this.ornaments.push({
+                            x: spread * maxX + (Math.random() - 0.5) * 10,
+                            y: y + (Math.random() - 0.5) * 12,
+                            r: 4 + Math.random() * 2 + this.layer * 0.6,
+                            color: palette[Math.floor(Math.random() * palette.length)]
+                        });
+                    }
+                }
+
+                const lightCount = 8 + this.layer * 3;
+                for (let i = 0; i < lightCount; i++) {
+                    const f = 0.08 + Math.random() * 0.84;
+                    const y = -this.trunkHeight - f * foliageH;
+                    const maxX = (this.baseWidth / 2) * (1 - f * 0.82) * 0.78;
+                    this.lights.push({
+                        x: (Math.random() * 2 - 1) * maxX,
+                        y,
+                        r: 2.2 + Math.random() * 1.3,
+                        phase: Math.random() * Math.PI * 2
+                    });
+                }
+            }
+
+            getWidthAtY(y) {
+                if (y < this.fullTopY - 8 || y > this.baseY) return 0;
+                const trunkTopY = this.baseY - this.trunkHeight;
+                if (y >= trunkTopY) return this.trunkWidth * 1.25;
+                const frac = Math.max(0, Math.min(1, (y - this.fullTopY) / Math.max(1, trunkTopY - this.fullTopY)));
+                return Math.max(24, this.baseWidth * (0.14 + frac * 0.86));
+            }
+
+            update(dt) {
+                if (this.sliceCooldown > 0) this.sliceCooldown -= dt;
+                if (this.regrowDelay > 0) {
+                    this.regrowDelay -= dt;
+                } else if (this.topY > this.fullTopY) {
+                    this.topY = Math.max(this.fullTopY, this.topY - (95 + this.layer * 20) * dt);
+                }
+            }
+
+            sliceAt(cutY, swipeDir) {
+                const clampedY = Math.max(this.fullTopY + 26, Math.min(this.baseY - 26, cutY));
+                if (clampedY <= this.topY + 24 || this.sliceCooldown > 0) return false;
+
+                const wasFullTop = this.topY <= this.fullTopY + 1;
+                severedBamboo.push(new SeveredBamboo(
+                    this,
+                    this.topY - this.baseY,
+                    clampedY - this.baseY,
+                    wasFullTop,
+                    swipeDir
+                ));
+
+                this.topY = clampedY;
+                this.regrowDelay = 3.5 + Math.random() * 2.0;
+                this.sliceCooldown = 0.28;
+
+                // Festive pine needles, sparkles, and ornament confetti
+                spawnParticles(this.x, clampedY, ['#16a34a', '#4ade80', '#ef4444', '#facc15', '#ffffff'], 9);
+                playBambooChopSound();
+
+                // Occasionally pop up a cute "help me" speech bubble!
+                if (bambooHelpCooldown <= 0 && Math.random() < 0.26) {
+                    bambooHelpCooldown = 2.6;
+                    speechPopups.push({
+                        x: this.x,
+                        y: clampedY - 12,
+                        key: 'bambooHelp',
+                        text: t('bambooHelp'),
+                        life: 1.9,
+                        maxLife: 1.9
+                    });
+                }
+                return true;
+            }
+
+            draw(c, timeSec) {
+                if (this.topY >= this.baseY) return;
+                const swayAngle = Math.sin(timeSec * (0.65 + this.layer * 0.14) + this.swayPhase) * (0.009 + this.layer * 0.004);
+                const isFull = this.topY <= this.fullTopY + 1;
+                const clipTopLocal = isFull ? -this.height - 38 : this.topY - this.baseY;
+                const clipH = 26 - clipTopLocal;
+
+                c.save();
+                c.globalAlpha = this.layer === 0 ? 0.62 : this.layer === 1 ? 0.84 : 0.98;
+                c.translate(this.x, this.baseY);
+                c.rotate(swayAngle);
+
+                // Clip to the intact lower portion of the tree
+                c.save();
+                c.beginPath();
+                c.rect(-this.baseWidth, clipTopLocal, this.baseWidth * 2, clipH);
+                c.clip();
+                drawChristmasTreeShape(c, this, timeSec);
+                c.restore();
+
+                // Freshly cut cross-section line when sliced
+                if (!isFull) {
+                    const inTrunk = this.topY >= this.baseY - this.trunkHeight;
+                    const cutHalfW = (inTrunk ? this.trunkWidth : this.getWidthAtY(this.topY) * 0.68) * 0.5;
+                    c.fillStyle = inTrunk ? '#fde68a' : '#bbf7d0';
+                    c.strokeStyle = inTrunk ? '#78350f' : '#14532d';
+                    c.lineWidth = 1.6;
+                    c.beginPath();
+                    c.ellipse(0, clipTopLocal, Math.max(4, cutHalfW), inTrunk ? 4 : 3.2, 0, 0, Math.PI * 2);
+                    c.fill();
+                    c.stroke();
+                }
+
+                c.restore();
+            }
+        }
+
+        class SeveredBamboo {
+            constructor(tree, clipTopLocal, clipBottomLocal, wasFullTop, swipeDir) {
+                this.tree = tree;
+                this.clipTopLocal = clipTopLocal;
+                this.clipBottomLocal = clipBottomLocal;
+                this.wasFullTop = wasFullTop;
+                this.midLocalY = (clipTopLocal + clipBottomLocal) / 2;
+                this.x = tree.x;
+                this.y = tree.baseY + this.midLocalY;
+                this.vx = (swipeDir || (Math.random() < 0.5 ? -1 : 1)) * (95 + Math.random() * 85);
+                this.vy = -85 - Math.random() * 75;
+                this.rot = 0;
+                this.vrot = (this.vx >= 0 ? 1 : -1) * (1.2 + Math.random() * 1.4);
+                this.life = 1.6;
+            }
+
+            update(dt) {
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.vy += 580 * dt;
+                this.rot += this.vrot * dt;
+                this.life -= dt;
+            }
+
+            draw(c, timeSec) {
+                if (this.life <= 0) return;
+                const topClip = this.wasFullTop ? -this.tree.height - 38 : this.clipTopLocal;
+                c.save();
+                c.globalAlpha = Math.max(0, Math.min(0.92, this.life / 0.65));
+                c.translate(this.x, this.y);
+                c.rotate(this.rot);
+                c.translate(0, -this.midLocalY);
+
+                c.beginPath();
+                c.rect(-this.tree.baseWidth, topClip, this.tree.baseWidth * 2, this.clipBottomLocal - topClip);
+                c.clip();
+                drawChristmasTreeShape(c, this.tree, timeSec || 0);
+                c.restore();
+            }
+        }
+
+        function initBackgroundGrove() {
+            bambooStalks.length = 0;
+            severedBamboo.length = 0;
+            driftingLeaves.length = 0;
+
+            const count = Math.max(6, Math.min(13, Math.round(W / 130)));
+            const spacing = W / count;
+            for (let i = 0; i < count; i++) {
+                const layer = i % 3;
+                const x = spacing * (i + 0.5) + (Math.random() - 0.5) * spacing * 0.42;
+                const frac = layer === 0
+                    ? 0.58 + Math.random() * 0.22
+                    : layer === 1
+                        ? 0.48 + Math.random() * 0.2
+                        : 0.36 + Math.random() * 0.18;
+                const height = Math.max(210, H * frac);
+                bambooStalks.push(new BambooStalk(x, height, layer));
+            }
+            bambooStalks.sort((a, b) => a.layer - b.layer);
+
+            // Soft gently drifting snowflakes
+            for (let i = 0; i < 24; i++) {
+                driftingLeaves.push({
+                    x: Math.random() * W,
+                    y: Math.random() * H,
+                    size: 2.2 + Math.random() * 3.8,
+                    speedY: 18 + Math.random() * 24,
+                    speedX: 6 + Math.random() * 12,
+                    phase: Math.random() * Math.PI * 2,
+                    alpha: 0.32 + Math.random() * 0.42
+                });
+            }
+        }
+
+        function drawBackgroundSkyAndHills(c, timeSec) {
+            // Crisp sunlit festive winter-mint sky gradient
+            const sky = c.createLinearGradient(0, 0, 0, H);
+            sky.addColorStop(0, '#bae6fd');
+            sky.addColorStop(0.28, '#a7f3d0');
+            sky.addColorStop(0.68, '#10b981');
+            sky.addColorStop(1, '#065f46');
+            c.fillStyle = sky;
+            c.fillRect(0, 0, W, H);
+
+            // Soft diagonal sunbeams
+            c.save();
+            for (let i = 0; i < 4; i++) {
+                const bx = W * (0.12 + i * 0.26) + Math.sin(timeSec * 0.35 + i) * 28;
+                const beamW = 90 + (i % 2) * 55;
+                const grad = c.createLinearGradient(bx, 0, bx + 140, H * 0.85);
+                grad.addColorStop(0, 'rgba(254, 249, 195, 0.28)');
+                grad.addColorStop(0.7, 'rgba(254, 249, 195, 0.08)');
+                grad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+                c.fillStyle = grad;
+                c.beginPath();
+                c.moveTo(bx, 0);
+                c.lineTo(bx + beamW, 0);
+                c.lineTo(bx + beamW + 170, H);
+                c.lineTo(bx + 170, H);
+                c.closePath();
+                c.fill();
+            }
+            c.restore();
+
+            // Sliceable Christmas trees
+            for (const stalk of bambooStalks) {
+                stalk.draw(c, timeSec);
+            }
+
+            // Falling severed treetops
+            for (const sb of severedBamboo) {
+                sb.draw(c, timeSec);
+            }
+
+            // Soft drifting snowflakes
+            c.save();
+            for (const lf of driftingLeaves) {
+                c.fillStyle = `rgba(255, 255, 255, ${lf.alpha})`;
+                c.beginPath();
+                c.arc(lf.x, lf.y, lf.size, 0, Math.PI * 2);
+                c.fill();
+            }
+            c.restore();
+
+            // Layered evergreen hills with a delicate frosted rim at bottom
+            c.fillStyle = '#064e3b';
+            c.beginPath();
+            c.moveTo(0, H);
+            c.quadraticCurveTo(W * 0.28, H - 68, W * 0.56, H - 40);
+            c.quadraticCurveTo(W * 0.82, H - 16, W, H - 56);
+            c.lineTo(W, H);
+            c.closePath();
+            c.fill();
+
+            c.strokeStyle = 'rgba(240, 253, 244, 0.28)';
+            c.lineWidth = 4;
+            c.beginPath();
+            c.moveTo(0, H);
+            c.quadraticCurveTo(W * 0.28, H - 68, W * 0.56, H - 40);
+            c.quadraticCurveTo(W * 0.82, H - 16, W, H - 56);
+            c.stroke();
+
+            c.fillStyle = '#052e16';
+            c.beginPath();
+            c.moveTo(0, H);
+            c.quadraticCurveTo(W * 0.35, H - 34, W * 0.7, H - 42);
+            c.quadraticCurveTo(W * 0.88, H - 46, W, H - 24);
+            c.lineTo(W, H);
+            c.closePath();
+            c.fill();
+
+            c.strokeStyle = 'rgba(240, 253, 244, 0.36)';
+            c.lineWidth = 3;
+            c.beginPath();
+            c.moveTo(0, H);
+            c.quadraticCurveTo(W * 0.35, H - 34, W * 0.7, H - 42);
+            c.quadraticCurveTo(W * 0.88, H - 46, W, H - 24);
+            c.stroke();
+        }
+
+        // =====================================================================
+        // Hanging Cages, Severed Halves & Freed Chicks
+        // =====================================================================
+        class HangingCage {
+            constructor(x, y, birdAssetIndex) {
+                this.anchorX = x;
+                this.x = x;
+                this.y = y;
+                this.birdAssetIndex = birdAssetIndex;
+                this.radius = 40 + Math.random() * 6;
+                this.vy = 72 + Math.random() * 34 + (round - 1) * 7;
+                this.swayPhase = Math.random() * Math.PI * 2;
+                this.swayAmp = 14 + Math.random() * 14;
+                this.swaySpeed = 1.6 + Math.random() * 0.9;
+                this.rot = 0;
+                this.sliced = false;
+                this.missed = false;
+                this.detachedByCloud = false;
+                this.cloudPullSpeed = 0;
+                this.flapPhase = Math.random() * Math.PI * 2;
+            }
+
+            update(dt, timeSec) {
+                this.flapPhase += dt * 4.5;
+
+                // Gentle swirl pull upward when Happy Cloud is active
+                if (activeCloud && !activeCloud.leaving) {
+                    const dx = activeCloud.x - this.x;
+                    const dy = (activeCloud.y + 8) - this.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (this.detachedByCloud || (this.y > 40 && dist < Math.max(360, H * 0.58))) {
+                        this.detachedByCloud = true;
+                        this.cloudPullSpeed = Math.min(540, this.cloudPullSpeed + 680 * dt);
+                        const pull = Math.max(260, this.cloudPullSpeed);
+                        const nx = dx / Math.max(1, dist);
+                        const ny = dy / Math.max(1, dist);
+                        // Add a playful slight spiral
+                        const swirl = Math.sin(timeSec * 9 + this.swayPhase) * 0.24;
+                        this.x += (nx - ny * swirl) * pull * dt;
+                        this.y += (ny + nx * swirl) * pull * dt;
+                        this.rot += dt * 2.8;
+
+                        if (dist < 62) {
+                            rescueCage(this, false, { freeToCloud: true, label: t('floatCloudRescue') });
+                        }
+                        return;
+                    }
+                } else {
+                    this.detachedByCloud = false;
+                    this.cloudPullSpeed = 0;
+                }
+
+                this.y += this.vy * dt;
+                const sway = Math.sin(timeSec * this.swaySpeed + this.swayPhase);
+                this.x = this.anchorX + sway * this.swayAmp;
+                this.rot = sway * 0.08;
+
+                if (this.y > H + this.radius * 2) {
+                    this.missed = true;
+                }
+            }
+
+            draw(c) {
+                const customImg = customAssets.birds[this.birdAssetIndex % 3];
+                const ropeEndY = customImg ? this.y - this.radius * 1.25 : this.y - this.radius * 1.1;
+
+                // Hanging golden rope (hidden once detached by Happy Cloud)
+                if (!this.detachedByCloud && ropeEndY > 0) {
+                    c.save();
+                    c.strokeStyle = '#d97706';
+                    c.lineWidth = 3;
+                    c.beginPath();
+                    c.moveTo(this.anchorX, 0);
+                    c.quadraticCurveTo(this.anchorX, ropeEndY * 0.5, this.x, ropeEndY);
+                    c.stroke();
+                    c.restore();
+                }
+
+                c.save();
+                c.translate(this.x, this.y);
+                c.rotate(this.rot);
+
+                if (customImg) {
+                    const drawH = this.radius * 3.05;
+                    const drawW = drawH * (customImg.width / customImg.height);
+                    c.drawImage(customImg, -drawW / 2, -drawH / 2, drawW, drawH);
+                } else {
+                    const r = this.radius;
+                    // Back interior tint
+                    c.fillStyle = 'rgba(255, 251, 235, 0.22)';
+                    c.beginPath();
+                    c.ellipse(0, 0, r * 0.9, r * 1.04, 0, 0, Math.PI * 2);
+                    c.fill();
+
+                    // Little chick sitting inside
+                    c.save();
+                    c.translate(0, r * 0.2);
+                    drawBuiltinChick(c, this.birdAssetIndex, r * 0.56, this.flapPhase, false);
+                    c.restore();
+
+                    // Cage bars
+                    c.strokeStyle = '#78350f';
+                    c.lineWidth = 3;
+                    [-0.55, -0.2, 0.2, 0.55].forEach((bx) => {
+                        c.beginPath();
+                        c.moveTo(bx * r * 0.55, -r * 0.96);
+                        c.quadraticCurveTo(bx * r * 1.25, 0, bx * r * 0.95, r * 0.92);
+                        c.stroke();
+                    });
+
+                    // Outer cage dome
+                    c.strokeStyle = '#92400e';
+                    c.lineWidth = 4;
+                    c.beginPath();
+                    c.ellipse(0, 0, r * 0.92, r * 1.04, 0, 0, Math.PI * 2);
+                    c.stroke();
+
+                    // Top hook ring & wooden base tray
+                    c.beginPath();
+                    c.arc(0, -r * 1.12, 6, 0, Math.PI * 2);
+                    c.stroke();
+
+                    c.fillStyle = '#92400e';
+                    roundRectPath(c, -r * 0.96, r * 0.84, r * 1.92, 12, 6);
+                    c.fill();
+                }
+                c.restore();
+            }
+        }
+
+        class CageHalf {
+            constructor(x, y, radius, side, birdAssetIndex) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.side = side; // -1 left, +1 right
+                this.birdAssetIndex = birdAssetIndex;
+                this.vx = side * (120 + Math.random() * 90);
+                this.vy = -120 - Math.random() * 90;
+                this.rot = 0;
+                this.vrot = side * (3.5 + Math.random() * 2.5);
+                this.life = 0.85;
+            }
+
+            update(dt) {
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.vy += 680 * dt;
+                this.rot += this.vrot * dt;
+                this.life -= dt;
+            }
+
+            draw(c) {
+                if (this.life <= 0) return;
+                c.save();
+                c.globalAlpha = Math.max(0, this.life / 0.85);
+                c.translate(this.x, this.y);
+                c.rotate(this.rot);
+                const r = this.radius;
+
+                // Stylized cage half-shell tumbling away
+                c.strokeStyle = '#78350f';
+                c.fillStyle = 'rgba(217, 119, 6, 0.25)';
+                c.lineWidth = 3.5;
+                c.beginPath();
+                if (this.side < 0) {
+                    c.arc(0, 0, r * 0.88, Math.PI * 0.5, Math.PI * 1.5);
+                } else {
+                    c.arc(0, 0, r * 0.88, -Math.PI * 0.5, Math.PI * 0.5);
+                }
+                c.closePath();
+                c.fill();
+                c.stroke();
+
+                c.beginPath();
+                c.moveTo(this.side * r * 0.38, -r * 0.72);
+                c.quadraticCurveTo(this.side * r * 0.7, 0, this.side * r * 0.45, r * 0.72);
+                c.stroke();
+                c.restore();
+            }
+        }
+
+        class FreedChick {
+            constructor(x, y, radius, birdAssetIndex) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.birdAssetIndex = birdAssetIndex;
+                this.vx = (Math.random() - 0.5) * 210;
+                this.vy = -210 - Math.random() * 110;
+                this.flapPhase = Math.random() * Math.PI * 2;
+                this.life = 1.0;
+                this.age = 0;
+
+                // Happy Cloud playground state
+                this.onCloud = false;
+                this.cloudOffsetX = 0;
+                this.cloudTargetX = 0;
+                this.cloudMoveTimer = 0;
+                this.hopPhase = Math.random() * Math.PI * 2;
+                this.joyTimer = 0.6 + Math.random() * 0.9;
+            }
+
+            joinCloud(cloud) {
+                this.onCloud = true;
+                this.life = 1.0;
+                this.cloudOffsetX = Math.max(-92, Math.min(92, (Math.random() - 0.5) * 165));
+                this.cloudTargetX = (Math.random() - 0.5) * 165;
+                this.cloudMoveTimer = 0.7 + Math.random() * 0.9;
+                this.vx = this.cloudTargetX >= this.cloudOffsetX ? 40 : -40;
+                this.x = cloud.x + this.cloudOffsetX;
+                this.y = cloud.y - 34;
+            }
+
+            update(dt) {
+                this.age += dt;
+                this.flapPhase += dt * (this.onCloud ? 16 : 22);
+
+                if (this.onCloud) {
+                    if (!activeCloud || activeCloud.leaving) {
+                        // Cloud party over — flutter joyfully skyward!
+                        this.onCloud = false;
+                        this.vx = (Math.random() - 0.5) * 240;
+                        this.vy = -240 - Math.random() * 120;
+                        this.life = 1.0;
+                    } else {
+                        this.hopPhase += dt * 9.5;
+                        this.cloudMoveTimer -= dt;
+                        if (this.cloudMoveTimer <= 0) {
+                            this.cloudTargetX = (Math.random() - 0.5) * 170;
+                            this.cloudMoveTimer = 0.8 + Math.random() * 1.1;
+                        }
+                        const dx = this.cloudTargetX - this.cloudOffsetX;
+                        if (Math.abs(dx) > 3) this.vx = dx;
+                        this.cloudOffsetX += dx * Math.min(1, dt * 2.6);
+                        const hop = Math.abs(Math.sin(this.hopPhase)) * 18;
+                        this.x = activeCloud.x + this.cloudOffsetX;
+                        this.y = activeCloud.y - 34 - hop;
+
+                        this.joyTimer -= dt;
+                        if (this.joyTimer <= 0) {
+                            this.joyTimer = 1.1 + Math.random() * 1.4;
+                            const icons = ['♪', '♥', '✨'];
+                            particles.push({
+                                x: this.x + (Math.random() - 0.5) * 18,
+                                y: this.y - this.radius * 0.65,
+                                vx: (Math.random() - 0.5) * 24,
+                                vy: -38 - Math.random() * 20,
+                                size: 13,
+                                color: '#fef08a',
+                                emoji: icons[Math.floor(Math.random() * icons.length)],
+                                life: 1.0
+                            });
+                        }
+                        return;
+                    }
+                }
+
+                this.x += this.vx * dt;
+                this.y += this.vy * dt + Math.sin(this.flapPhase) * 26 * dt;
+                this.vy -= 55 * dt;
+                this.life -= dt * 0.36;
+                if (this.y < -120 || this.x < -140 || this.x > W + 140) {
+                    this.life = 0;
+                }
+            }
+
+            draw(c) {
+                if (this.life <= 0) return;
+                c.save();
+                c.translate(this.x, this.y);
+                c.globalAlpha = Math.max(0, Math.min(1, this.onCloud ? 1 : this.life * 2.2));
+
+                const facing = this.vx < 0 ? -1 : 1;
+                const frameIdx = Math.floor(((this.flapPhase / (Math.PI * 2)) * 4)) % 4;
+                const flyingImg = getLoadedFlyingFrame(this.birdAssetIndex, frameIdx);
+
+                if (flyingImg) {
+                    const drawH = this.radius * 1.65;
+                    const drawW = drawH * (flyingImg.width / flyingImg.height);
+                    const tilt = facing * (this.onCloud ? Math.sin(this.hopPhase) * 0.1 : 0.08);
+                    c.rotate(tilt);
+                    c.scale(facing, 1);
+                    c.drawImage(flyingImg, -drawW / 2, -drawH / 2, drawW, drawH);
+                    c.restore();
+                    return;
+                }
+
+                const extracted = customAssets.birdSprites[this.birdAssetIndex % 3];
+                if (extracted) {
+                    const drawH = this.radius * 1.25;
+                    const drawW = drawH * (extracted.width / extracted.height);
+                    const stretch = 1 + Math.sin(this.flapPhase) * 0.1;
+                    c.rotate(facing * Math.sin(this.flapPhase) * 0.12);
+                    c.scale(facing * stretch, 1 / stretch);
+                    c.drawImage(extracted, -drawW / 2, -drawH / 2, drawW, drawH);
+                    c.restore();
+                    return;
+                }
+
+                // Built-in animated chick
+                c.rotate(facing * 0.08);
+                c.scale(facing, 1);
+                drawBuiltinChick(c, this.birdAssetIndex, this.radius * 0.62, this.flapPhase, true);
+                c.restore();
+            }
+        }
+
+        // =====================================================================
+        // Strolling Cage-Opening Panda (Crazy 10-20 Paw Mode + Happy Cloud Jump!)
+        // =====================================================================
+        class BackgroundPanda {
+            constructor() {
+                this.x = W * 0.5;
+                this.y = H - 22;
+                this.walkDir = 1;
+                this.walkPhase = 0;
+                this.reachTimer = 0;
+                this.reachTarget = null;
+                this.speechText = '';
+                this.speechKey = '';
+                this.speechArgs = [];
+                this.speechIdx = -1;
+                this.speechTimer = 0;
+
+                // Crazy Panda power-up state (10-20 cute stubby paws for 10s)
+                this.crazyTimer = 0;
+                this.crazyArmCount = 0;
+                this.crazyArms = [];
+                this.crazyGrabCooldown = 0;
+
+                // Happy Cloud jumping & bouncing state
+                this.cloudState = 'ground'; // 'ground' | 'jumpingUp' | 'onCloud' | 'jumpingDown'
+                this.cloudJumpT = 0;
+                this.cloudJumpDuration = 0.58;
+                this.jumpStartX = this.x;
+                this.jumpStartY = this.y;
+                this.jumpEndX = this.x;
+                this.cloudOffsetX = 0;
+                this.cloudTargetX = 0;
+                this.cloudMoveTimer = 0;
+                this.cloudHopPhase = 0;
+                this.lastCloudBounce = 0;
+                this.cloudJoyTimer = 0.8;
+                this.scale = 1;
+                this.squashX = 1;
+                this.squashY = 1;
+                this.airTilt = 0;
+            }
+
+            say(keyOrText, ...args) {
+                this.speechKey = keyOrText;
+                this.speechArgs = args;
+                const entry = I18N.zh[keyOrText];
+                this.speechIdx = Array.isArray(entry) ? Math.floor(Math.random() * entry.length) : -1;
+                this.refreshSpeechText();
+                this.speechTimer = 1.9;
+            }
+
+            refreshSpeechText() {
+                if (!this.speechKey) return;
+                const val = (I18N[currentLang] || I18N.zh)[this.speechKey];
+                if (Array.isArray(val) && this.speechIdx >= 0) {
+                    this.speechText = val[this.speechIdx % val.length];
+                } else if (typeof val === 'function') {
+                    this.speechText = val(...(this.speechArgs || []));
+                } else if (val !== undefined) {
+                    this.speechText = val;
+                } else {
+                    this.speechText = this.speechKey;
+                }
+            }
+
+            isCloudBound() {
+                return this.cloudState !== 'ground';
+            }
+
+            resetPowerUps() {
+                this.crazyTimer = 0;
+                this.crazyArmCount = 0;
+                this.crazyArms = [];
+                this.crazyGrabCooldown = 0;
+                this.reachTimer = 0;
+                this.reachTarget = null;
+                this.cloudState = 'ground';
+                this.cloudJumpT = 0;
+                this.scale = 1;
+                this.squashX = 1;
+                this.squashY = 1;
+                this.airTilt = 0;
+                this.y = H - 22;
+            }
+
+            startJumpToCloud(cloud) {
+                this.cloudState = 'jumpingUp';
+                this.cloudJumpT = 0;
+                this.cloudJumpDuration = 0.58;
+                this.jumpStartX = this.x;
+                this.jumpStartY = this.y;
+                this.cloudOffsetX = Math.max(-52, Math.min(52, (this.x - cloud.x) * 0.25));
+                this.cloudTargetX = (Math.random() - 0.5) * 116;
+                this.walkDir = cloud.x + this.cloudOffsetX >= this.x ? 1 : -1;
+                this.reachTimer = 0;
+                this.reachTarget = null;
+                this.squashX = 0.84;
+                this.squashY = 1.22;
+                spawnParticles(this.x, this.y, ['#86efac', '#ffffff', '#e0f2fe'], 10);
+                this.say('pandaCloudJump');
+            }
+
+            startJumpDown() {
+                this.cloudState = 'jumpingDown';
+                this.cloudJumpT = 0;
+                this.cloudJumpDuration = 0.62;
+                this.jumpStartX = this.x;
+                this.jumpStartY = this.y;
+                this.jumpEndX = Math.max(80, Math.min(W - 80, this.x + (Math.random() - 0.5) * 110));
+                this.walkDir = this.jumpEndX >= this.x ? 1 : -1;
+                this.squashX = 0.86;
+                this.squashY = 1.18;
+                spawnParticles(this.x, this.y, ['#ffffff', '#e0f2fe'], 8);
+            }
+
+            syncToCloud() {
+                if (this.cloudState !== 'onCloud' || !activeCloud) return;
+                const hopHeight = Math.abs(Math.sin(this.cloudHopPhase)) * (this.crazyTimer > 0 ? 28 : 20);
+                this.x = activeCloud.x + this.cloudOffsetX;
+                this.y = activeCloud.y - 28 - hopHeight;
+            }
+
+            getBodyHalfWidth() {
+                if (customAssets.panda) {
+                    const drawH = 160;
+                    const drawW = drawH * (customAssets.panda.width / customAssets.panda.height);
+                    return Math.min(62, Math.max(40, drawW * 0.36));
+                }
+                return 42;
+            }
+
+            activateCrazyMode() {
+                this.crazyTimer = 10;
+                this.crazyGrabCooldown = 0;
+                this.crazyArmCount = 10 + Math.floor(Math.random() * 11); // 10 to 20 arms
+                this.crazyArms = [];
+
+                const leftCount = Math.floor(this.crazyArmCount / 2);
+                const rightCount = this.crazyArmCount - leftCount;
+
+                // Neatly fan short, plump teddy-bear arms on each side (leaving the top clear for Santa hat)
+                const buildFan = (count, side) => {
+                    const startDeg = side > 0 ? -52 : 232;
+                    const endDeg = side > 0 ? 38 : 142;
+                    for (let i = 0; i < count; i++) {
+                        const frac = count === 1 ? 0.5 : i / (count - 1);
+                        const deg = startDeg + (endDeg - startDeg) * frac;
+                        this.crazyArms.push({
+                            side,
+                            baseAngle: (deg * Math.PI) / 180,
+                            reachOffset: 22 + (i % 2) * 10 + Math.random() * 6,
+                            thickness: 14 + (i % 2) * 2,
+                            pawRadius: 11.5 + (i % 2) * 1.2,
+                            speed: 16 + Math.random() * 8,
+                            phase: i * 0.9 + (side > 0 ? 0 : Math.PI * 0.5),
+                            grabTimer: 0,
+                            grabDuration: 0.095,
+                            grabX: this.x,
+                            grabY: this.y - 80
+                        });
+                    }
+                };
+                buildFan(leftCount, -1);
+                buildFan(rightCount, 1);
+
+                spawnParticles(this.x, this.y - 76 * this.scale, ['#fde047', '#fda4af', '#ffffff', '#f472b6'], 16);
+                this.say('pandaCrazyStart');
+            }
+
+            drawCutePaw(c, x, y, radius, angle, alpha = 1) {
+                c.save();
+                c.globalAlpha *= alpha;
+                c.translate(x, y);
+                c.rotate(angle + Math.PI / 2);
+
+                // Dark fluffy paw pad
+                c.fillStyle = '#1f2937';
+                c.strokeStyle = '#111827';
+                c.lineWidth = Math.max(1.2, radius * 0.16);
+                c.beginPath();
+                c.arc(0, 0, radius, 0, Math.PI * 2);
+                c.fill();
+                c.stroke();
+
+                // Cute pink main pad
+                c.fillStyle = '#fda4af';
+                c.beginPath();
+                c.ellipse(0, radius * 0.2, radius * 0.46, radius * 0.34, 0, 0, Math.PI * 2);
+                c.fill();
+
+                // Three tiny pink toe beans
+                c.beginPath();
+                c.arc(-radius * 0.4, -radius * 0.24, radius * 0.18, 0, Math.PI * 2);
+                c.arc(0, -radius * 0.4, radius * 0.2, 0, Math.PI * 2);
+                c.arc(radius * 0.4, -radius * 0.24, radius * 0.18, 0, Math.PI * 2);
+                c.fill();
+                c.restore();
+            }
+
+            updateCrazyArms(dt) {
+                this.crazyTimer = Math.max(0, this.crazyTimer - dt);
+                if (this.crazyGrabCooldown > 0) this.crazyGrabCooldown -= dt;
+
+                // Tick down active blink-fast strikes
+                for (const arm of this.crazyArms) {
+                    if (arm.grabTimer > 0) {
+                        arm.grabTimer = Math.max(0, arm.grabTimer - dt);
+                    }
+                }
+
+                // Rapidly pick the nearest-angled idle paw to flash out and pop a cage
+                const shoulderY = this.y - 76 * this.scale;
+                if (isPlaying && this.crazyGrabCooldown <= 0) {
+                    let closestCage = null;
+                    let bestDist = Math.max(W, H) * 1.1;
+                    for (const c of cages) {
+                        if (!c.sliced && c.y > 0 && c.y < H + 10) {
+                            const d = Math.hypot(c.x - this.x, c.y - shoulderY);
+                            if (d < bestDist) {
+                                bestDist = d;
+                                closestCage = c;
+                            }
+                        }
+                    }
+                    if (closestCage) {
+                        const targetSide = closestCage.x >= this.x ? 1 : -1;
+                        const targetAngle = Math.atan2(closestCage.y - shoulderY, closestCage.x - this.x);
+                        let bestArm = null;
+                        let bestScore = Infinity;
+                        for (const arm of this.crazyArms) {
+                            if (arm.grabTimer > 0) continue;
+                            const diff = Math.abs(Math.atan2(Math.sin(arm.baseAngle - targetAngle), Math.cos(arm.baseAngle - targetAngle)));
+                            const rank = diff + (arm.side === targetSide ? 0 : 0.85);
+                            if (rank < bestScore) {
+                                bestScore = rank;
+                                bestArm = arm;
+                            }
+                        }
+                        if (!bestArm) bestArm = this.crazyArms[0];
+                        if (bestArm) {
+                            bestArm.grabDuration = 0.095;
+                            bestArm.grabTimer = bestArm.grabDuration;
+                            bestArm.grabX = closestCage.x;
+                            bestArm.grabY = closestCage.y;
+                            this.crazyGrabCooldown = 0.065;
+                            rescueCage(closestCage, true);
+                            spawnParticles(closestCage.x, closestCage.y, ['#ffffff', '#fef08a', '#fda4af'], 6);
+                            if (this.speechTimer <= 0 && Math.random() < 0.25) {
+                                this.say('pandaCrazyHit');
+                            }
+                        }
+                    }
+                }
+
+                if (this.crazyTimer <= 0) {
+                    spawnParticles(this.x, shoulderY, ['#fde047', '#f472b6', '#ffffff', '#fda4af'], 12);
+                    this.crazyArms = [];
+                    this.say('pandaCrazyEnd');
+                }
+            }
+
+            update(dt) {
+                if (this.speechTimer > 0) this.speechTimer -= dt;
+                if (this.reachTimer > 0) this.reachTimer -= dt;
+
+                // Smoothly relax squash-and-stretch back to neutral
+                const relax = Math.min(1, dt * 12);
+                this.squashX += (1 - this.squashX) * relax;
+                this.squashY += (1 - this.squashY) * relax;
+
+                // Keep Crazy Panda rapid strikes working on both the ground and the cloud
+                const wasCrazy = this.crazyTimer > 0;
+                if (wasCrazy) {
+                    this.updateCrazyArms(dt);
+                }
+
+                // Smoothly scale slightly smaller while bouncing on top of the cloud
+                const targetScale = this.cloudState === 'onCloud'
+                    ? 0.74
+                    : (this.cloudState === 'jumpingUp'
+                        ? 1 - 0.26 * this.cloudJumpT
+                        : (this.cloudState === 'jumpingDown' ? 0.74 + 0.26 * this.cloudJumpT : 1));
+                this.scale += (targetScale - this.scale) * Math.min(1, dt * 14);
+
+                // Leap up onto the Happy Cloud whenever it is active
+                if (this.cloudState === 'jumpingUp') {
+                    if (!activeCloud || activeCloud.leaving) {
+                        this.startJumpDown();
+                    } else {
+                        this.cloudJumpT = Math.min(1, this.cloudJumpT + dt / this.cloudJumpDuration);
+                        const ease = 1 - Math.pow(1 - this.cloudJumpT, 2.2);
+                        const targetX = activeCloud.x + this.cloudOffsetX;
+                        const targetY = activeCloud.y - 28;
+                        const arc = Math.sin(this.cloudJumpT * Math.PI) * 145;
+                        this.x = this.jumpStartX + (targetX - this.jumpStartX) * ease;
+                        this.y = this.jumpStartY + (targetY - this.jumpStartY) * ease - arc;
+                        this.airTilt = (targetX >= this.jumpStartX ? 1 : -1) * Math.sin(this.cloudJumpT * Math.PI) * 0.22;
+
+                        if (this.cloudJumpT >= 1) {
+                            this.cloudState = 'onCloud';
+                            this.airTilt = 0;
+                            this.squashX = 1.24;
+                            this.squashY = 0.78;
+                            this.cloudHopPhase = 0;
+                            this.lastCloudBounce = 0;
+                            this.cloudMoveTimer = 0.6 + Math.random() * 0.6;
+                            this.cloudJoyTimer = 0.5 + Math.random() * 0.8;
+                            spawnParticles(this.x, activeCloud.y - 22, ['#ffffff', '#e0f2fe', '#fef08a'], 10);
+                            this.syncToCloud();
+                        }
+                    }
+                    return;
+                }
+
+                // Bounce & play happily on top of the cloud with the chicks
+                if (this.cloudState === 'onCloud') {
+                    if (!activeCloud || activeCloud.leaving) {
+                        this.startJumpDown();
+                        return;
+                    }
+                    this.walkPhase += dt * (this.crazyTimer > 0 ? 15 : 8);
+                    this.cloudHopPhase += dt * (this.crazyTimer > 0 ? 11.5 : 8.5);
+
+                    const bounceIndex = Math.floor(this.cloudHopPhase / Math.PI);
+                    if (bounceIndex !== this.lastCloudBounce) {
+                        this.lastCloudBounce = bounceIndex;
+                        this.squashX = 1.16;
+                        this.squashY = 0.86;
+                        spawnParticles(this.x, activeCloud.y - 22, ['#ffffff', '#e0f2fe'], 4);
+                    }
+
+                    this.cloudMoveTimer -= dt;
+                    if (this.cloudMoveTimer <= 0) {
+                        this.cloudTargetX = (Math.random() - 0.5) * 124;
+                        this.cloudMoveTimer = 0.9 + Math.random() * 1.1;
+                    }
+                    const dx = this.cloudTargetX - this.cloudOffsetX;
+                    if (Math.abs(dx) > 4) this.walkDir = dx > 0 ? 1 : -1;
+                    this.cloudOffsetX += dx * Math.min(1, dt * 2.4);
+                    this.syncToCloud();
+
+                    // Occasional happy heart / note / sparkle while playing on the cloud
+                    this.cloudJoyTimer -= dt;
+                    if (this.cloudJoyTimer <= 0) {
+                        this.cloudJoyTimer = 0.9 + Math.random() * 1.1;
+                        const icons = ['♥', '♪', '✨'];
+                        particles.push({
+                            x: this.x + (Math.random() - 0.5) * 32,
+                            y: this.y - (customAssets.panda ? 120 : 100) * this.scale,
+                            vx: (Math.random() - 0.5) * 28,
+                            vy: -46 - Math.random() * 24,
+                            size: 14,
+                            color: '#fda4af',
+                            emoji: icons[Math.floor(Math.random() * icons.length)],
+                            life: 1
+                        });
+                    }
+                    return;
+                }
+
+                // Hop gracefully back down to the mossy hill when the cloud leaves
+                if (this.cloudState === 'jumpingDown') {
+                    if (activeCloud && !activeCloud.leaving) {
+                        this.startJumpToCloud(activeCloud);
+                    } else {
+                        this.cloudJumpT = Math.min(1, this.cloudJumpT + dt / this.cloudJumpDuration);
+                        const t = this.cloudJumpT;
+                        const targetY = H - 22;
+                        const arc = Math.sin(t * Math.PI) * 75;
+                        this.x = this.jumpStartX + (this.jumpEndX - this.jumpStartX) * t;
+                        this.y = this.jumpStartY + (targetY - this.jumpStartY) * (t * t * 0.55 + t * 0.45) - arc;
+                        this.airTilt = (this.jumpEndX >= this.jumpStartX ? 1 : -1) * Math.sin(t * Math.PI) * 0.16;
+
+                        if (this.cloudJumpT >= 1) {
+                            this.cloudState = 'ground';
+                            this.y = targetY;
+                            this.airTilt = 0;
+                            this.squashX = 1.24;
+                            this.squashY = 0.78;
+                            spawnParticles(this.x, this.y, ['#86efac', '#4ade80', '#ffffff'], 10);
+                            if (this.speechTimer <= 0) {
+                                this.say('pandaCloudLand');
+                            }
+                        }
+                    }
+                    return;
+                }
+
+                // Grounded state: jump right up if a Happy Cloud just appeared!
+                this.y = H - 22;
+                if (activeCloud && !activeCloud.leaving) {
+                    this.startJumpToCloud(activeCloud);
+                    return;
+                }
+
+                if (wasCrazy) {
+                    // Energetic dashing patrol during Crazy Panda mode
+                    let lowestCage = null;
+                    for (const c of cages) {
+                        if (!c.sliced && (!lowestCage || c.y > lowestCage.y)) lowestCage = c;
+                    }
+                    if (lowestCage && Math.abs(lowestCage.x - this.x) > 40) {
+                        this.walkDir = lowestCage.x > this.x ? 1 : -1;
+                        this.x += this.walkDir * 220 * dt;
+                    } else {
+                        this.x += this.walkDir * 115 * dt;
+                        if (this.x > W - 110) this.walkDir = -1;
+                        if (this.x < 110) this.walkDir = 1;
+                    }
+                    this.x = Math.max(70, Math.min(W - 70, this.x));
+                    this.walkPhase += dt * 15;
+                    return;
+                }
+
+                // Look for a low hanging cage the panda can walk toward and open
+                let targetCage = null;
+                let bestDist = Infinity;
+                if (isPlaying) {
+                    for (const c of cages) {
+                        if (!c.sliced && c.y > H - 250 && c.y < H - 30) {
+                            const d = Math.abs(c.x - this.x);
+                            if (d < bestDist) {
+                                bestDist = d;
+                                targetCage = c;
+                            }
+                        }
+                    }
+                }
+
+                if (targetCage) {
+                    const dx = targetCage.x - this.x;
+                    if (Math.abs(dx) > 18) {
+                        this.walkDir = dx > 0 ? 1 : -1;
+                        this.x += this.walkDir * 165 * dt;
+                        this.walkPhase += dt * 9;
+                    }
+                    if (Math.abs(targetCage.x - this.x) < 105 && targetCage.y > H - 185 && this.reachTimer <= 0) {
+                        this.reachTimer = 0.35;
+                        this.reachTarget = { x: targetCage.x, y: targetCage.y };
+                        rescueCage(targetCage, true);
+                        if (this.speechTimer <= 0) {
+                            this.say('pandaGrab');
+                        }
+                    }
+                } else {
+                    // Peaceful strolling patrol along the frosted hill
+                    this.x += this.walkDir * 48 * dt;
+                    if (this.x > W - 100) this.walkDir = -1;
+                    if (this.x < 100) this.walkDir = 1;
+                    this.walkPhase += dt * 4.5;
+                }
+                this.x = Math.max(70, Math.min(W - 70, this.x));
+            }
+
+            drawBuiltinPanda(c) {
+                // Feet
+                c.fillStyle = '#1f2937';
+                c.beginPath();
+                c.ellipse(-22, -6, 15, 10, 0, 0, Math.PI * 2);
+                c.ellipse(22, -6, 15, 10, 0, 0, Math.PI * 2);
+                c.fill();
+
+                // Chubby white belly
+                c.fillStyle = '#f8fafc';
+                c.strokeStyle = '#1f2937';
+                c.lineWidth = 3;
+                c.beginPath();
+                c.ellipse(0, -42, 40, 38, 0, 0, Math.PI * 2);
+                c.fill();
+                c.stroke();
+
+                // Dark shoulder band
+                c.fillStyle = '#1f2937';
+                c.beginPath();
+                c.ellipse(0, -64, 38, 16, 0, 0, Math.PI);
+                c.fill();
+
+                // Cute resting arms
+                c.save();
+                c.translate(-34, -56);
+                c.rotate(0.45);
+                c.beginPath();
+                c.ellipse(0, 12, 12, 22, 0, 0, Math.PI * 2);
+                c.fill();
+                c.restore();
+
+                c.save();
+                c.translate(34, -56);
+                c.rotate(-0.45);
+                c.beginPath();
+                c.ellipse(0, 12, 12, 22, 0, 0, Math.PI * 2);
+                c.fill();
+                c.restore();
+
+                // Round ears
+                c.fillStyle = '#1f2937';
+                c.beginPath();
+                c.arc(-28, -118, 15, 0, Math.PI * 2);
+                c.arc(28, -118, 15, 0, Math.PI * 2);
+                c.fill();
+
+                // Head
+                c.fillStyle = '#ffffff';
+                c.strokeStyle = '#1f2937';
+                c.lineWidth = 3;
+                c.beginPath();
+                c.ellipse(0, -94, 36, 31, 0, 0, Math.PI * 2);
+                c.fill();
+                c.stroke();
+
+                // Eye patches
+                c.fillStyle = '#1f2937';
+                c.beginPath();
+                c.ellipse(-14, -95, 10.5, 13, -0.28, 0, Math.PI * 2);
+                c.ellipse(14, -95, 10.5, 13, 0.28, 0, Math.PI * 2);
+                c.fill();
+
+                // Bright eyes
+                c.fillStyle = '#ffffff';
+                c.beginPath();
+                c.arc(-13, -97, 3.6, 0, Math.PI * 2);
+                c.arc(15, -97, 3.6, 0, Math.PI * 2);
+                c.fill();
+
+                // Pink blush
+                c.fillStyle = 'rgba(251, 113, 133, 0.45)';
+                c.beginPath();
+                c.ellipse(-22, -83, 6.5, 3.8, 0, 0, Math.PI * 2);
+                c.ellipse(22, -83, 6.5, 3.8, 0, 0, Math.PI * 2);
+                c.fill();
+
+                // Nose & smile
+                c.fillStyle = '#1f2937';
+                c.beginPath();
+                c.ellipse(0, -85, 5.5, 3.8, 0, 0, Math.PI * 2);
+                c.fill();
+
+                c.strokeStyle = '#1f2937';
+                c.lineWidth = 2.2;
+                c.lineCap = 'round';
+                c.beginPath();
+                c.arc(-4, -81, 4, 0, Math.PI * 0.85);
+                c.moveTo(0, -81);
+                c.arc(4, -81, 4, Math.PI * 0.15, Math.PI);
+                c.stroke();
+            }
+
+            draw(c) {
+                const isCrazy = this.crazyTimer > 0;
+                const sc = this.scale;
+                const bob = this.cloudState === 'ground'
+                    ? Math.abs(Math.sin(this.walkPhase)) * (isCrazy ? 10 : 5)
+                    : 0;
+                const waddle = this.cloudState === 'ground'
+                    ? Math.sin(this.walkPhase) * (isCrazy ? 0.08 : 0.04)
+                    : (this.cloudState === 'onCloud' ? Math.sin(this.cloudHopPhase) * 0.09 : this.airTilt);
+
+                // Draw cheerful pastel aura, cute stubby fanning paws, and blink-fast strike blurs
+                if (isCrazy && this.crazyArms.length > 0) {
+                    const timeSec = performance.now() * 0.001;
+                    const bodyHalfW = this.getBodyHalfWidth() * sc;
+                    const centerY = this.y - 74 * sc - bob;
+
+                    c.save();
+                    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 12);
+                    const auraGrad = c.createRadialGradient(
+                        this.x, centerY, 16 * sc,
+                        this.x, centerY, bodyHalfW + (68 + pulse * 14) * sc
+                    );
+                    auraGrad.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+                    auraGrad.addColorStop(0.55, 'rgba(251, 182, 206, 0.3)');
+                    auraGrad.addColorStop(1, 'rgba(251, 182, 206, 0)');
+                    c.fillStyle = auraGrad;
+                    c.beginPath();
+                    c.arc(this.x, centerY, bodyHalfW + (68 + pulse * 14) * sc, 0, Math.PI * 2);
+                    c.fill();
+
+                    // Pass 1: Cute, straight, chubby resting paws doing a tiny excited flutter
+                    for (const arm of this.crazyArms) {
+                        if (arm.grabTimer > 0) continue;
+                        const angle = arm.baseAngle + Math.cos(timeSec * arm.speed + arm.phase) * 0.045;
+                        const bounce = Math.sin(timeSec * arm.speed + arm.phase) * 4.5 * sc;
+                        const sx = this.x + Math.cos(angle) * (bodyHalfW * 0.42);
+                        const sy = centerY + Math.sin(angle) * (18 * sc);
+                        const tipDist = bodyHalfW + arm.reachOffset * sc + bounce;
+                        const tx = this.x + Math.cos(angle) * tipDist;
+                        const ty = centerY + Math.sin(angle) * (tipDist * 0.88);
+
+                        c.lineCap = 'round';
+                        c.strokeStyle = '#111827';
+                        c.lineWidth = (arm.thickness + 3) * sc;
+                        c.beginPath();
+                        c.moveTo(sx, sy);
+                        c.lineTo(tx, ty);
+                        c.stroke();
+
+                        c.strokeStyle = '#2d3748';
+                        c.lineWidth = (arm.thickness - 1) * sc;
+                        c.beginPath();
+                        c.moveTo(sx, sy);
+                        c.lineTo(tx, ty);
+                        c.stroke();
+
+                        this.drawCutePaw(c, tx, ty, arm.pawRadius * sc, angle, 1);
+                    }
+
+                    // Pass 2: Blink-and-you-miss-it paw strikes with soft speed-line streaks
+                    for (const arm of this.crazyArms) {
+                        if (arm.grabTimer <= 0) continue;
+                        const progress = 1 - arm.grabTimer / arm.grabDuration;
+                        const ext = progress < 0.22
+                            ? 0.65 + (progress / 0.22) * 0.35
+                            : Math.pow(Math.max(0, 1 - (progress - 0.22) / 0.78), 2.0);
+                        const fade = Math.max(0, 1 - progress);
+
+                        const sx = this.x + Math.cos(arm.baseAngle) * (bodyHalfW * 0.48);
+                        const sy = centerY + Math.sin(arm.baseAngle) * (16 * sc);
+                        const dx = arm.grabX - sx;
+                        const dy = arm.grabY - sy;
+                        const angle = Math.atan2(dy, dx);
+                        const tx = sx + dx * ext;
+                        const ty = sy + dy * ext;
+                        const px = -Math.sin(angle);
+                        const py = Math.cos(angle);
+
+                        // Translucent motion-blur streak
+                        const streakGrad = c.createLinearGradient(sx, sy, tx, ty);
+                        streakGrad.addColorStop(0, `rgba(255, 255, 255, ${0.08 * fade})`);
+                        streakGrad.addColorStop(0.6, `rgba(253, 164, 175, ${0.42 * fade})`);
+                        streakGrad.addColorStop(1, `rgba(255, 255, 255, ${0.85 * fade})`);
+                        c.lineCap = 'round';
+                        c.strokeStyle = streakGrad;
+                        c.lineWidth = (10 * sc) * (0.4 + fade * 0.6);
+                        c.beginPath();
+                        c.moveTo(sx + dx * Math.max(0, ext - 0.55), sy + dy * Math.max(0, ext - 0.55));
+                        c.lineTo(tx, ty);
+                        c.stroke();
+
+                        // Crisp pair of tiny speed lines
+                        c.strokeStyle = `rgba(254, 249, 195, ${0.72 * fade})`;
+                        c.lineWidth = 2;
+                        [-7, 7].forEach((off) => {
+                            c.beginPath();
+                            c.moveTo(sx + dx * Math.max(0, ext - 0.42) + px * off, sy + dy * Math.max(0, ext - 0.42) + py * off);
+                            c.lineTo(tx + px * off * 0.6, ty + py * off * 0.6);
+                            c.stroke();
+                        });
+
+                        // Faint ghost paw at the tip
+                        this.drawCutePaw(c, tx, ty, arm.pawRadius * 0.95 * sc, angle, 0.72 * fade);
+
+                        // Tiny boop flash at impact point
+                        if (progress < 0.35) {
+                            const pop = 1 - progress / 0.35;
+                            c.fillStyle = `rgba(254, 249, 195, ${0.85 * pop})`;
+                            c.beginPath();
+                            c.arc(arm.grabX, arm.grabY, 18 * pop + 6, 0, Math.PI * 2);
+                            c.fill();
+                        }
+                    }
+                    c.restore();
+                }
+
+                // Normal reaching paw arm when opening a low cage (works with custom PNG too!)
+                if (this.cloudState === 'ground' && this.reachTimer > 0 && this.reachTarget) {
+                    const ext = Math.sin((this.reachTimer / 0.35) * Math.PI);
+                    const side = this.reachTarget.x >= this.x ? 1 : -1;
+                    const sx = this.x + side * (this.getBodyHalfWidth() * 0.72);
+                    const sy = this.y - 68 - bob;
+                    const tx = sx + (this.reachTarget.x - sx) * ext;
+                    const ty = sy + (this.reachTarget.y - sy) * ext;
+                    const angle = Math.atan2(ty - sy, tx - sx);
+
+                    c.save();
+                    c.lineCap = 'round';
+                    c.strokeStyle = '#111827';
+                    c.lineWidth = 18;
+                    c.beginPath();
+                    c.moveTo(sx, sy);
+                    c.lineTo(tx, ty);
+                    c.stroke();
+                    c.strokeStyle = '#2d3748';
+                    c.lineWidth = 13;
+                    c.beginPath();
+                    c.moveTo(sx, sy);
+                    c.lineTo(tx, ty);
+                    c.stroke();
+                    this.drawCutePaw(c, tx, ty, 12, angle, 1);
+                    c.restore();
+                }
+
+                // Soft shadow on the ground (or on the cloud surface while bouncing)
+                c.save();
+                if (this.cloudState === 'onCloud' && activeCloud) {
+                    const hopFrac = Math.abs(Math.sin(this.cloudHopPhase));
+                    c.fillStyle = `rgba(14, 116, 144, ${0.18 - hopFrac * 0.08})`;
+                    c.beginPath();
+                    c.ellipse(
+                        activeCloud.x + this.cloudOffsetX,
+                        activeCloud.y - 24,
+                        (38 - hopFrac * 9) * sc,
+                        (8 - hopFrac * 2) * sc,
+                        0,
+                        0,
+                        Math.PI * 2
+                    );
+                    c.fill();
+                } else {
+                    const heightAboveGround = Math.max(0, (H - 22) - this.y);
+                    const shadowFactor = Math.max(0.18, 1 - heightAboveGround / Math.max(260, H * 0.7));
+                    c.fillStyle = `rgba(0, 0, 0, ${0.25 * shadowFactor})`;
+                    c.beginPath();
+                    c.ellipse(this.x, H - 18, 48 * shadowFactor, 11 * shadowFactor, 0, 0, Math.PI * 2);
+                    c.fill();
+                }
+                c.restore();
+
+                // Panda body (custom uploaded PNG or built-in cute vector panda)
+                c.save();
+                c.translate(this.x, this.y - bob);
+                c.rotate(waddle);
+                c.scale(sc * this.squashX, sc * this.squashY);
+
+                if (customAssets.panda) {
+                    const drawH = 160;
+                    const drawW = drawH * (customAssets.panda.width / customAssets.panda.height);
+                    if (this.walkDir < 0) c.scale(-1, 1);
+                    c.drawImage(customAssets.panda, -drawW / 2, -drawH + 6, drawW, drawH);
+                } else {
+                    this.drawBuiltinPanda(c);
+                }
+                c.restore();
+
+                // Speech bubble
+                if (this.speechTimer > 0 && this.speechText) {
+                    const fade = Math.min(1, this.speechTimer / 0.35);
+                    drawSpeechBubble(c, this.x, this.y - (customAssets.panda ? 168 : 142) * sc - bob, this.speechText, fade);
+                }
+            }
+        }
+
+        const panda = new BackgroundPanda();
+
+        // =====================================================================
+        // Power-Ups: Glowing Orbs, Rainbow Flash & Happy Cloud
+        // =====================================================================
+        const POWERUP_META = {
+            rainbow: { icon: '🌈', labelKey: 'orbRainbow', color: '#fde047', glow: 'rgba(253, 224, 71, 0.75)' },
+            crazy:   { icon: '🐾', labelKey: 'orbCrazy', color: '#f472b6', glow: 'rgba(244, 114, 182, 0.75)' },
+            cloud:   { icon: '☁️', labelKey: 'orbCloud', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.75)' }
+        };
+
+        class PowerUpOrb {
+            constructor(type) {
+                this.type = type;
+                this.meta = POWERUP_META[type];
+                this.anchorX = 80 + Math.random() * Math.max(100, W - 160);
+                this.x = this.anchorX;
+                this.y = -42;
+                this.radius = 28;
+                this.vy = 62 + Math.random() * 24;
+                this.phase = Math.random() * Math.PI * 2;
+                this.collected = false;
+                this.missed = false;
+            }
+
+            update(dt, timeSec) {
+                this.y += this.vy * dt;
+                this.x = this.anchorX + Math.sin(timeSec * 2.2 + this.phase) * 28;
+                if (this.y > H + 60) this.missed = true;
+            }
+
+            draw(c, timeSec) {
+                const pulse = 1 + Math.sin(timeSec * 6 + this.phase) * 0.08;
+                c.save();
+                c.translate(this.x, this.y);
+                c.scale(pulse, pulse);
+
+                // Radiant halo
+                const halo = c.createRadialGradient(0, 0, this.radius * 0.3, 0, 0, this.radius * 1.9);
+                halo.addColorStop(0, this.meta.glow);
+                halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                c.fillStyle = halo;
+                c.beginPath();
+                c.arc(0, 0, this.radius * 1.9, 0, Math.PI * 2);
+                c.fill();
+
+                // Glossy bubble
+                c.fillStyle = 'rgba(255, 255, 255, 0.92)';
+                c.strokeStyle = this.meta.color;
+                c.lineWidth = 3.5;
+                c.beginPath();
+                c.arc(0, 0, this.radius, 0, Math.PI * 2);
+                c.fill();
+                c.stroke();
+
+                // Highlight glint
+                c.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                c.beginPath();
+                c.ellipse(-9, -10, 7, 4, -0.5, 0, Math.PI * 2);
+                c.fill();
+
+                // Icon
+                c.font = '26px sans-serif';
+                c.textAlign = 'center';
+                c.textBaseline = 'middle';
+                c.fillText(this.meta.icon, 0, 1);
+
+                // Tiny label underneath
+                const orbLabel = t(this.meta.labelKey);
+                c.font = `700 12px ${CANVAS_FONT_STACK}`;
+                c.fillStyle = '#fef9c3';
+                c.strokeStyle = 'rgba(5, 46, 22, 0.85)';
+                c.lineWidth = 3;
+                c.strokeText(orbLabel, 0, this.radius + 14);
+                c.fillText(orbLabel, 0, this.radius + 14);
+                c.restore();
+            }
+        }
+
+        class MagicCloud {
+            constructor() {
+                this.baseX = W * 0.5;
+                this.baseY = Math.max(185, Math.min(280, H * 0.34));
+                this.x = this.baseX;
+                this.y = this.baseY;
+                this.timer = 7;
+                this.age = 0;
+                this.leaving = false;
+                this.leaveAlpha = 1;
+            }
+
+            update(dt, timeSec) {
+                this.age += dt;
+                this.baseX = W * 0.5;
+                this.baseY = Math.max(185, Math.min(280, H * 0.34));
+                this.x = this.baseX + Math.sin(timeSec * 0.9) * Math.min(70, W * 0.1);
+                this.y = this.baseY + Math.cos(timeSec * 1.4) * 10;
+
+                if (!this.leaving) {
+                    this.timer -= dt;
+                    if (this.timer <= 0) {
+                        this.leaving = true;
+                    }
+                } else {
+                    this.leaveAlpha -= dt * 1.4;
+                    this.y -= 50 * dt;
+                }
+            }
+
+            draw(c, timeSec) {
+                const enterScale = Math.min(1, this.age / 0.32);
+                const popScale = enterScale < 1 ? 0.5 + 0.5 * (1 - Math.pow(1 - enterScale, 3)) : 1;
+                const alpha = this.leaving ? Math.max(0, this.leaveAlpha) : 1;
+
+                c.save();
+                c.globalAlpha = alpha;
+                c.translate(this.x, this.y);
+                c.scale(popScale, popScale);
+
+                // Rising playful breeze streaks underneath the cloud
+                if (!this.leaving) {
+                    c.save();
+                    c.strokeStyle = 'rgba(224, 242, 254, 0.52)';
+                    c.lineWidth = 3;
+                    c.lineCap = 'round';
+                    for (let i = -2; i <= 2; i++) {
+                        const offset = ((timeSec * 140 + i * 37) % 130);
+                        const sx = i * 38 + Math.sin(timeSec * 4 + i) * 6;
+                        const sy = 155 - offset;
+                        const lineAlpha = Math.sin((offset / 130) * Math.PI);
+                        c.globalAlpha = alpha * lineAlpha * 0.55;
+                        c.beginPath();
+                        c.moveTo(sx, sy);
+                        c.lineTo(sx + Math.sin(timeSec * 6 + i) * 5, sy - 26);
+                        c.stroke();
+                    }
+                    c.restore();
+                }
+
+                // Soft sky-blue outer glow
+                const glow = c.createRadialGradient(0, 0, 40, 0, 0, 175);
+                glow.addColorStop(0, 'rgba(224, 242, 254, 0.55)');
+                glow.addColorStop(1, 'rgba(224, 242, 254, 0)');
+                c.fillStyle = glow;
+                c.beginPath();
+                c.arc(0, 0, 175, 0, Math.PI * 2);
+                c.fill();
+
+                // Fluffy multi-puff cloud body
+                c.fillStyle = '#ffffff';
+                c.strokeStyle = '#7dd3fc';
+                c.lineWidth = 3.5;
+                const puffs = [
+                    [-86, 10, 40],
+                    [-48, -16, 48],
+                    [0, -24, 54],
+                    [50, -14, 48],
+                    [88, 10, 40],
+                    [0, 14, 52],
+                    [-46, 18, 42],
+                    [46, 18, 42]
+                ];
+                c.beginPath();
+                for (const [px, py, pr] of puffs) {
+                    c.moveTo(px + pr, py);
+                    c.arc(px, py, pr, 0, Math.PI * 2);
+                }
+                c.fill();
+
+                // Soft blue-grey underside shading
+                c.fillStyle = 'rgba(186, 230, 253, 0.45)';
+                c.beginPath();
+                c.ellipse(0, 26, 112, 20, 0, 0, Math.PI * 2);
+                c.fill();
+
+                // Cute smiling cloud face
+                c.fillStyle = '#0369a1';
+                c.beginPath();
+                c.arc(-20, 4, 4.2, 0, Math.PI * 2);
+                c.arc(20, 4, 4.2, 0, Math.PI * 2);
+                c.fill();
+
+                c.fillStyle = 'rgba(251, 113, 133, 0.45)';
+                c.beginPath();
+                c.ellipse(-30, 12, 7.5, 4.5, 0, 0, Math.PI * 2);
+                c.ellipse(30, 12, 7.5, 4.5, 0, 0, Math.PI * 2);
+                c.fill();
+
+                c.strokeStyle = '#0369a1';
+                c.lineWidth = 2.8;
+                c.lineCap = 'round';
+                c.beginPath();
+                c.arc(0, 9, 8.5, 0.15 * Math.PI, 0.85 * Math.PI);
+                c.stroke();
+
+                c.restore();
+            }
+        }
+
+        function spawnPowerUp() {
+            const types = ['rainbow', 'crazy', 'cloud'];
+            const pick = types[Math.floor(Math.random() * types.length)];
+            powerUps.push(new PowerUpOrb(pick));
+        }
+
+        function activatePowerUp(orb) {
+            if (!orb || orb.collected) return;
+            orb.collected = true;
+            ensureAudio();
+            playPowerUpSound(orb.type);
+            spawnParticles(orb.x, orb.y, [orb.meta.color, '#ffffff', '#fef08a'], 16);
+
+            if (orb.type === 'rainbow') {
+                rainbowFlashTimer = 0.85;
+                rainbowFlashOrigin = { x: orb.x, y: orb.y };
+                screenShake = Math.max(screenShake, 8);
+                addFloatingText(orb.x, orb.y - 18, t('floatRainbow'), '#fef08a');
+                let freed = 0;
+                for (const cage of cages) {
+                    if (!cage.sliced) {
+                        rescueCage(cage, false, { silent: freed > 3, label: '🌈 +1' });
+                        freed++;
+                    }
+                }
+                if (freed === 0) {
+                    score += 3;
+                    scoreVal.textContent = score;
+                    addFloatingText(W * 0.5, H * 0.4, t('floatBonus3'), '#fde047');
+                }
+                panda.say('pandaRainbow');
+            } else if (orb.type === 'crazy') {
+                addFloatingText(orb.x, orb.y - 18, t('floatCrazy'), '#fbcfe8');
+                panda.activateCrazyMode();
+            } else if (orb.type === 'cloud') {
+                addFloatingText(orb.x, orb.y - 18, t('floatCloud'), '#bae6fd');
+                if (activeCloud && !activeCloud.leaving) {
+                    activeCloud.timer = 7;
+                } else {
+                    activeCloud = new MagicCloud();
+                }
+            }
+        }
+
+        function drawPowerUpEffects(c, dt) {
+            // Expanding rainbow shockwave + soft radiant wash
+            if (rainbowFlashTimer > 0) {
+                rainbowFlashTimer = Math.max(0, rainbowFlashTimer - dt);
+                const progress = 1 - rainbowFlashTimer / 0.85;
+                const ox = rainbowFlashOrigin ? rainbowFlashOrigin.x : W * 0.5;
+                const oy = rainbowFlashOrigin ? rainbowFlashOrigin.y : H * 0.5;
+                const maxR = Math.hypot(W, H) * 1.05;
+                const r = progress * maxR;
+                const fade = Math.max(0, 1 - progress);
+
+                c.save();
+                c.fillStyle = `rgba(255, 255, 255, ${0.42 * fade})`;
+                c.fillRect(0, 0, W, H);
+
+                const colors = ['#ef4444', '#f97316', '#facc15', '#4ade80', '#38bdf8', '#a855f7'];
+                colors.forEach((col, i) => {
+                    const ringR = Math.max(0, r - i * 16);
+                    if (ringR <= 0) return;
+                    c.strokeStyle = col;
+                    c.globalAlpha = fade * 0.7;
+                    c.lineWidth = 14;
+                    c.beginPath();
+                    c.arc(ox, oy, ringR, 0, Math.PI * 2);
+                    c.stroke();
+                });
+                c.restore();
+            }
+
+            // Active countdown pills tucked under the top-left HUD bar
+            const activeBadges = [];
+            if (panda.crazyTimer > 0) {
+                activeBadges.push({ label: t('badgeCrazy'), remain: panda.crazyTimer, total: 10, barColor: '#f472b6', icon: '🐾' });
+            }
+            if (activeCloud && !activeCloud.leaving) {
+                activeBadges.push({ label: t('badgeCloud'), remain: activeCloud.timer, total: 7, barColor: '#38bdf8', icon: '☁️' });
+            }
+
+            if (activeBadges.length > 0) {
+                c.save();
+                let py = W < 640 ? 116 : 86;
+                const px = 14;
+                for (const b of activeBadges) {
+                    const text = `${b.icon} ${b.label} ${Math.ceil(b.remain)}${t('secUnit')}`;
+                    c.font = `700 12px ${CANVAS_FONT_STACK}`;
+                    const bw = Math.max(152, c.measureText(text).width + 24);
+                    const bh = 30;
+                    c.fillStyle = 'rgba(15, 45, 29, 0.82)';
+                    c.strokeStyle = 'rgba(167, 243, 208, 0.38)';
+                    c.lineWidth = 1.5;
+                    roundRectPath(c, px, py, bw, bh, 14);
+                    c.fill();
+                    c.stroke();
+
+                    const frac = Math.max(0, Math.min(1, b.remain / b.total));
+                    c.fillStyle = b.barColor;
+                    roundRectPath(c, px + 6, py + bh - 6, Math.max(0, (bw - 12) * frac), 3.5, 2);
+                    c.fill();
+
+                    c.fillStyle = '#ffffff';
+                    c.textAlign = 'left';
+                    c.textBaseline = 'middle';
+                    c.fillText(text, px + 11, py + bh / 2 - 1.5);
+                    py += bh + 7;
+                }
+                c.restore();
+            }
+        }
+
+        // =====================================================================
+        // Particles, Floating Text & Core Gameplay Mechanics
+        // =====================================================================
+        function spawnParticles(x, y, colors, count = 10) {
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 55 + Math.random() * 175;
+                particles.push({
+                    x,
+                    y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 40,
+                    size: 3 + Math.random() * 4.5,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    life: 1.0
+                });
+            }
+        }
+
+        function addFloatingText(x, y, text, color = '#fef08a') {
+            floatingTexts.push({
+                x,
+                y,
+                text,
+                color,
+                vy: -56,
+                life: 1.0
+            });
+        }
+
+        function rescueCage(cage, byPanda = false, options = {}) {
+            if (!cage || cage.sliced) return;
+            cage.sliced = true;
+            const { silent = false, freeToCloud = false, label = null } = options;
+
+            if (!silent) {
+                ensureAudio();
+                playSliceSound();
+                playChirpSound();
+            }
+
+            // Split cage into two tumbling halves and release the matching chick
+            cageHalves.push(new CageHalf(cage.x, cage.y, cage.radius, -1, cage.birdAssetIndex));
+            cageHalves.push(new CageHalf(cage.x, cage.y, cage.radius, 1, cage.birdAssetIndex));
+
+            const chick = new FreedChick(cage.x, cage.y, cage.radius, cage.birdAssetIndex);
+            if ((freeToCloud || (activeCloud && !activeCloud.leaving)) && activeCloud) {
+                chick.joinCloud(activeCloud);
+            }
+            freedChicks.push(chick);
+
+            const col = BUILTIN_CHICK_COLORS[cage.birdAssetIndex % BUILTIN_CHICK_COLORS.length];
+            spawnParticles(cage.x, cage.y, ['#fef08a', '#fbbf24', '#d97706', col.body, '#ffffff'], 11);
+
+            score += 1;
+            if (label) {
+                addFloatingText(cage.x, cage.y - 20, label, freeToCloud ? '#bae6fd' : '#fef08a');
+            } else if (!byPanda) {
+                recentSlices += 1;
+                comboResetTimer = 0.42;
+                screenShake = Math.min(8, screenShake + 3.2);
+                if (recentSlices >= 2) {
+                    const bonus = recentSlices - 1;
+                    score += bonus;
+                    addFloatingText(cage.x, cage.y - 28, t('floatCombo', recentSlices, 1 + bonus), '#fde047');
+                } else {
+                    addFloatingText(cage.x, cage.y - 20, '+1', '#fef08a');
+                }
+                if (panda.speechTimer <= 0 && Math.random() < 0.18) {
+                    panda.say('pandaNiceSlice');
+                }
+            } else {
+                addFloatingText(cage.x, cage.y - 20, t('floatPanda'), '#a7f3d0');
+            }
+            scoreVal.textContent = score;
+        }
+
+        function checkSlice(x1, y1, x2, y2) {
+            if (!isPlaying) return;
+
+            // 0. Slice any floating power-up orbs first (so Rainbow Flash triggers cleanly)
+            for (const orb of powerUps) {
+                if (!orb.collected && distToSegment(orb.x, orb.y, x1, y1, x2, y2) <= orb.radius * 1.45) {
+                    activatePowerUp(orb);
+                }
+            }
+
+            // 1. Slice any hanging cages crossed by the swipe (or direct tap)
+            for (const cage of cages) {
+                if (!cage.sliced && distToSegment(cage.x, cage.y, x1, y1, x2, y2) <= cage.radius * 1.38) {
+                    rescueCage(cage, false);
+                }
+            }
+
+            // 2. Also chop through background Christmas trees crossed by the swipe
+            const swipeDist = Math.hypot(x2 - x1, y2 - y1);
+            if (swipeDist > 8) {
+                const swipeDir = x2 >= x1 ? 1 : -1;
+                const minX = Math.min(x1, x2);
+                const maxX = Math.max(x1, x2);
+                for (const stalk of bambooStalks) {
+                    const estT = Math.abs(x2 - x1) < 1 ? 0.5 : (stalk.x - x1) / (x2 - x1);
+                    const clampedT = Math.max(0, Math.min(1, estT));
+                    const cutY = y1 + (y2 - y1) * clampedT;
+                    const hitW = stalk.getWidthAtY(cutY);
+                    if (hitW > 0 && stalk.x >= minX - hitW * 0.4 && stalk.x <= maxX + hitW * 0.4) {
+                        stalk.sliceAt(cutY, swipeDir);
+                    }
+                }
+            }
+        }
+
+        function spawnCageVolley() {
+            const count = Math.random() < Math.min(0.55, 0.2 + (round - 1) * 0.08) ? 2 : 1;
+            const margin = Math.min(95, W * 0.14);
+            const span = Math.max(100, W - margin * 2);
+
+            // Pick only loaded bird slots if 1 or 2 custom birds are present, else all 3
+            const loadedSlots = [];
+            for (let i = 0; i < 3; i++) {
+                if (customAssets.birds[i]) loadedSlots.push(i);
+            }
+
+            for (let i = 0; i < count; i++) {
+                const x = margin + ((i + 0.2 + Math.random() * 0.6) / count) * span;
+                const y = -70 - i * 45 - Math.random() * 40;
+                const birdIdx = loadedSlots.length > 0
+                    ? loadedSlots[Math.floor(Math.random() * loadedSlots.length)]
+                    : Math.floor(Math.random() * 3);
+                cages.push(new HangingCage(x, y, birdIdx));
+            }
+        }
+
+        function clearEntities() {
+            cages.length = 0;
+            cageHalves.length = 0;
+            freedChicks.length = 0;
+            severedBamboo.length = 0;
+            powerUps.length = 0;
+            particles.length = 0;
+            floatingTexts.length = 0;
+            speechPopups.length = 0;
+            sliceTrail.length = 0;
+            activeCloud = null;
+            rainbowFlashTimer = 0;
+            rainbowFlashOrigin = null;
+            bambooHelpCooldown = 0;
+            panda.resetPowerUps();
+        }
+
+        function startGame(isNextRound = false) {
+            ensureAudio();
+            if (isNextRound) {
+                round += 1;
+            } else {
+                score = 0;
+                round = 1;
+                initBackgroundGrove();
+            }
+            timeLeft = 60;
+            lastDisplayedTime = 60;
+            recentSlices = 0;
+            comboResetTimer = 0;
+            spawnTimer = 0.25;
+            powerUpSpawnTimer = 5.5;
+            screenShake = 0;
+            roundComplete = false;
+            isPlaying = true;
+            lastPointer = null;
+
+            clearEntities();
+            scoreVal.textContent = score;
+            roundVal.textContent = round;
+            timeVal.textContent = 60;
+
+            startOverlay.style.display = 'none';
+            roundOverlay.style.display = 'none';
+            roundOverlay.classList.add('hidden');
+            roundOverlay.classList.remove('flex');
+
+            panda.say(isNextRound ? 'pandaRoundStart' : 'pandaGameStart', round);
+        }
+
+        function finishRound() {
+            isPlaying = false;
+            roundComplete = true;
+            playRoundCompleteSound();
+            roundTitle.textContent = t('roundComplete', round);
+            roundScoreVal.textContent = score;
+            roundOverlay.style.display = 'flex';
+            roundOverlay.classList.remove('hidden');
+            roundOverlay.classList.add('flex');
+        }
+
+        startBtn.addEventListener('click', () => startGame(false));
+        nextRoundBtn.addEventListener('click', () => startGame(true));
+        playAgainBtn.addEventListener('click', () => startGame(false));
+
+        // =====================================================================
+        // Responsive Slicing Input (Mouse Hover/Drag, Click & Touch)
+        // =====================================================================
+        let lastPointer = null;
+        let isTouching = false;
+
+        function getCanvasPos(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+
+        function pushTrailPoint(x, y) {
+            sliceTrail.push({ x, y, life: 1.0 });
+            if (sliceTrail.length > 26) sliceTrail.shift();
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!isPlaying) return;
+            ensureAudio();
+            const pt = getCanvasPos(e.clientX, e.clientY);
+            lastPointer = pt;
+            pushTrailPoint(pt.x, pt.y);
+            // Allow direct click-to-slice
+            checkSlice(pt.x, pt.y, pt.x, pt.y);
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (!isPlaying || isTouching) return;
+            const pt = getCanvasPos(e.clientX, e.clientY);
+            if (lastPointer) {
+                const dist = Math.hypot(pt.x - lastPointer.x, pt.y - lastPointer.y);
+                if (dist >= 2 && dist < 420) {
+                    pushTrailPoint(pt.x, pt.y);
+                    checkSlice(lastPointer.x, lastPointer.y, pt.x, pt.y);
+                }
+            }
+            lastPointer = pt;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            lastPointer = null;
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            if (!isPlaying) return;
+            e.preventDefault();
+            ensureAudio();
+            isTouching = true;
+            const t = e.touches[0];
+            if (!t) return;
+            const pt = getCanvasPos(t.clientX, t.clientY);
+            lastPointer = pt;
+            pushTrailPoint(pt.x, pt.y);
+            checkSlice(pt.x, pt.y, pt.x, pt.y);
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (!isPlaying) return;
+            e.preventDefault();
+            const t = e.touches[0];
+            if (!t) return;
+            const pt = getCanvasPos(t.clientX, t.clientY);
+            if (lastPointer) {
+                pushTrailPoint(pt.x, pt.y);
+                checkSlice(lastPointer.x, lastPointer.y, pt.x, pt.y);
+            }
+            lastPointer = pt;
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', () => {
+            isTouching = false;
+            lastPointer = null;
+        });
+
+        canvas.addEventListener('touchcancel', () => {
+            isTouching = false;
+            lastPointer = null;
+        });
+
+        function drawKatanaTrail(c, dt) {
+            for (let i = sliceTrail.length - 1; i >= 0; i--) {
+                sliceTrail[i].life -= dt * 5.2;
+                if (sliceTrail[i].life <= 0) sliceTrail.splice(i, 1);
+            }
+            if (sliceTrail.length < 2) return;
+
+            c.save();
+            c.lineCap = 'round';
+            c.lineJoin = 'round';
+            for (let i = 1; i < sliceTrail.length; i++) {
+                const p0 = sliceTrail[i - 1];
+                const p1 = sliceTrail[i];
+                const alpha = Math.max(0, p1.life);
+                const width = Math.max(1.5, alpha * 11);
+
+                // Golden outer glow
+                c.strokeStyle = `rgba(253, 224, 71, ${alpha * 0.55})`;
+                c.lineWidth = width + 6;
+                c.beginPath();
+                c.moveTo(p0.x, p0.y);
+                c.lineTo(p1.x, p1.y);
+                c.stroke();
+
+                // Bright white blade core
+                c.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.95})`;
+                c.lineWidth = width;
+                c.beginPath();
+                c.moveTo(p0.x, p0.y);
+                c.lineTo(p1.x, p1.y);
+                c.stroke();
+            }
+            c.restore();
+        }
+
+        // =====================================================================
+        // Canvas Resize & Main Animation Loop
+        // =====================================================================
+        function resizeCanvas() {
+            W = window.innerWidth;
+            H = window.innerHeight;
+            DPR = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = Math.floor(W * DPR);
+            canvas.height = Math.floor(H * DPR);
+            ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+            panda.x = Math.max(70, Math.min(W - 70, panda.x || W * 0.5));
+            panda.jumpEndX = Math.max(70, Math.min(W - 70, panda.jumpEndX || W * 0.5));
+            if (!panda.isCloudBound()) {
+                panda.y = H - 22;
+            }
+            initBackgroundGrove();
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        let lastTime = performance.now();
+
+        function gameLoop(now) {
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+            lastTime = now;
+            const timeSec = now * 0.001;
+
+            // Update timers & spawning
+            if (bambooHelpCooldown > 0) bambooHelpCooldown -= dt;
+            if (comboResetTimer > 0) {
+                comboResetTimer -= dt;
+                if (comboResetTimer <= 0) recentSlices = 0;
+            }
+            if (screenShake > 0) {
+                screenShake = Math.max(0, screenShake - dt * 24);
+            }
+
+            if (isPlaying) {
+                timeLeft -= dt;
+                const displaySec = Math.max(0, Math.ceil(timeLeft));
+                if (displaySec !== lastDisplayedTime) {
+                    lastDisplayedTime = displaySec;
+                    timeVal.textContent = displaySec;
+                }
+                if (timeLeft <= 0) {
+                    finishRound();
+                } else {
+                    spawnTimer -= dt;
+                    if (spawnTimer <= 0) {
+                        spawnCageVolley();
+                        const baseInterval = Math.max(0.85, 1.85 - (round - 1) * 0.14);
+                        const powerUpBoost = (panda.crazyTimer > 0 || (activeCloud && !activeCloud.leaving)) ? 0.68 : 1;
+                        spawnTimer = (baseInterval + Math.random() * 0.55) * powerUpBoost;
+                    }
+
+                    powerUpSpawnTimer -= dt;
+                    if (powerUpSpawnTimer <= 0) {
+                        spawnPowerUp();
+                        powerUpSpawnTimer = 9 + Math.random() * 4.5;
+                    }
+                }
+            }
+
+            // Update background trees, severed tops, and drifting snowflakes
+            for (const stalk of bambooStalks) stalk.update(dt);
+            for (let i = severedBamboo.length - 1; i >= 0; i--) {
+                severedBamboo[i].update(dt);
+                if (severedBamboo[i].life <= 0) severedBamboo.splice(i, 1);
+            }
+            for (const lf of driftingLeaves) {
+                lf.y += lf.speedY * dt;
+                lf.x += (lf.speedX + Math.sin(timeSec + lf.phase) * 10) * dt;
+                if (lf.y > H + 20) { lf.y = -20; lf.x = Math.random() * W; }
+                if (lf.x > W + 20) lf.x = -20;
+            }
+
+            // Apply subtle camera shake on combos / Rainbow Flash
+            ctx.save();
+            if (screenShake > 0.2) {
+                ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+            }
+
+            // 1. Sunlit festive forest, sliceable Christmas trees, snowflakes & frosted hills
+            drawBackgroundSkyAndHills(ctx, timeSec);
+
+            // 2. Tree "help me" speech bubbles
+            for (let i = speechPopups.length - 1; i >= 0; i--) {
+                const sp = speechPopups[i];
+                sp.life -= dt;
+                sp.y -= 14 * dt;
+                if (sp.life <= 0) {
+                    speechPopups.splice(i, 1);
+                } else {
+                    const fade = Math.min(1, sp.life / 0.45);
+                    drawSpeechBubble(ctx, sp.x, sp.y, sp.text, fade);
+                }
+            }
+
+            // 3. Strolling panda (drawn here when grounded; drawn on top of the cloud when jumping/bouncing!)
+            panda.update(dt);
+            if (!panda.isCloudBound()) {
+                panda.draw(ctx);
+            }
+
+            // 4. Hanging bird cages
+            for (let i = cages.length - 1; i >= 0; i--) {
+                const c = cages[i];
+                c.update(dt, timeSec);
+                if (c.sliced || c.missed) {
+                    cages.splice(i, 1);
+                } else {
+                    c.draw(ctx);
+                }
+            }
+
+            // 5. Sliced cage halves tumbling apart
+            for (let i = cageHalves.length - 1; i >= 0; i--) {
+                const h = cageHalves[i];
+                h.update(dt);
+                if (h.life <= 0) cageHalves.splice(i, 1);
+                else h.draw(ctx);
+            }
+
+            // 5b. Floating sliceable power-up orbs
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                const orb = powerUps[i];
+                orb.update(dt, timeSec);
+                if (orb.collected || orb.missed) powerUps.splice(i, 1);
+                else orb.draw(ctx, timeSec);
+            }
+
+            // 5c. Happy Cloud (drawn behind the panda and chicks so they play happily on top!)
+            if (activeCloud) {
+                activeCloud.update(dt, timeSec);
+                if (activeCloud.leaving && activeCloud.leaveAlpha <= 0) {
+                    activeCloud = null;
+                } else {
+                    activeCloud.draw(ctx, timeSec);
+                }
+            }
+
+            // 5d. Draw panda in front of the cloud while leaping up, bouncing on it, or jumping down
+            if (panda.isCloudBound()) {
+                panda.syncToCloud();
+                panda.draw(ctx);
+            }
+
+            // 6. Freed chicks fluttering skyward (or hopping on the Happy Cloud)
+            for (let i = freedChicks.length - 1; i >= 0; i--) {
+                const fc = freedChicks[i];
+                fc.update(dt);
+                if (fc.life <= 0) freedChicks.splice(i, 1);
+                else fc.draw(ctx);
+            }
+
+            // 7. Sparkle, feather, festive confetti & cloud joy particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.vy += (p.emoji ? 25 : 320) * dt;
+                p.life -= dt * (p.emoji ? 1.15 : 1.6);
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                } else {
+                    ctx.save();
+                    ctx.globalAlpha = Math.max(0, p.life);
+                    if (p.emoji) {
+                        ctx.font = `700 ${p.size}px Inter, sans-serif`;
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillStyle = p.color;
+                        ctx.fillText(p.emoji, p.x, p.y);
+                    } else {
+                        ctx.fillStyle = p.color;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.restore();
+                }
+            }
+
+            // 8. Floating score & combo popups
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                const ft = floatingTexts[i];
+                ft.y += ft.vy * dt;
+                ft.life -= dt * 1.15;
+                if (ft.life <= 0) {
+                    floatingTexts.splice(i, 1);
+                } else {
+                    ctx.save();
+                    ctx.globalAlpha = Math.max(0, Math.min(1, ft.life * 1.6));
+                    ctx.font = `700 20px ${CANVAS_FONT_STACK}`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.strokeStyle = 'rgba(5, 46, 22, 0.9)';
+                    ctx.lineWidth = 4;
+                    ctx.strokeText(ft.text, ft.x, ft.y);
+                    ctx.fillStyle = ft.color;
+                    ctx.fillText(ft.text, ft.x, ft.y);
+                    ctx.restore();
+                }
+            }
+
+            ctx.restore(); // End camera shake
+
+            // 9. Power-up effects (Rainbow Flash wash & active timer pills)
+            drawPowerUpEffects(ctx, dt);
+
+            // 10. Katana slice trail
+            drawKatanaTrail(ctx, dt);
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start immediately (safe in sandboxed iframe previews where load may already have fired)
+        function bootGame() {
+            resizeCanvas();
+            applyLanguage();
+            preloadDefaultAssets();
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootGame, { once: true });
+        } else {
+            bootGame();
+        }
+    </script>
+</body>
+</html>
