@@ -2214,6 +2214,9 @@
         }
 
         // =====================================================================
+        // How far up the screen Crazy Panda's paws reach from the ground (fraction of screen height)
+        const CRAZY_GROUND_REACH = 0.45;
+
         // Strolling Cage-Opening Panda (Crazy 10-20 Paw Mode + Happy Cloud Jump!)
         // =====================================================================
         class BackgroundPanda {
@@ -2428,8 +2431,11 @@
                 if (isPlaying && this.crazyGrabCooldown <= 0) {
                     let closestCage = null;
                     let bestDist = Math.max(W, H) * 1.1;
+                    // From the ground, paws only reach the bottom 45% of the screen.
+                    // Riding the cloud, the panda is already up high, so the whole screen stays in reach.
+                    const reachTop = this.cloudState === 'ground' ? H * (1 - CRAZY_GROUND_REACH) : 0;
                     for (const c of cages) {
-                        if (!c.sliced && c.y > 0 && c.y < H + 10) {
+                        if (!c.sliced && c.y > reachTop && c.y < H + 10) {
                             const d = Math.hypot(c.x - this.x, c.y - shoulderY);
                             if (d < bestDist) {
                                 bestDist = d;
